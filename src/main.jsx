@@ -678,7 +678,7 @@ function AdminApp() {
     return <AnalyticsDashboard user={auth.user} events={analyticsEvents} error={analyticsError} />;
   const filtered = rows
     .filter((r) =>
-      [displayName(r), requestDescription(r), r.email, r.phone, r.organization_name, serviceTypeLabel(r)]
+      [displayName(r), requestDescription(r), r.email, r.phone, r.organization_name, r.request_area, r.service_kind, serviceRequestLabel(r)]
         .join(" ")
         .toLowerCase()
         .includes(queryText.toLowerCase()),
@@ -1235,6 +1235,15 @@ function customerTypeLabel(row) {
 function serviceTypeLabel(row) {
   return { short_session: "جلسة قصيرة", deep_session: "جلسة معمقة", service: "خدمة", appointment: "طلب حجز موعد" }[row.service_type] || "طلب سابق";
 }
+function serviceRequestLabel(row) {
+  const area = typeof row.request_area === "string" ? row.request_area.trim() : "";
+  return area || serviceTypeLabel(row);
+}
+function requestPriorityLabel(row) {
+  if (row.request_priority === "urgent") return "عاجل";
+  if (row.request_priority === "normal") return "عادي";
+  return row.description_mode === "with_description" ? "بوصف · متوسطة" : "بدون وصف · أقل";
+}
 function serviceTypeLabelValue(value) {
   return { short_session: "جلسة قصيرة", deep_session: "جلسة معمقة", service: "خدمة", appointment: "طلب حجز موعد" }[value] || "طلب سابق";
 }
@@ -1376,7 +1385,7 @@ function RequestRow({ row, onOpen, onStatusChange }) {
       </td>
       <td>
         <span className="plain-tag">
-          {serviceTypeLabel(row)} · {customerTypeLabel(row)}
+          {serviceRequestLabel(row)} · {customerTypeLabel(row)}
         </span>
       </td>
       <td>
@@ -1384,7 +1393,7 @@ function RequestRow({ row, onOpen, onStatusChange }) {
           {requestStates.map((state) => <option key={state} value={state}>{stateLabels[state]}</option>)}
         </select>
       </td>
-      <td><span className={`priority-tag ${row.request_priority || "low"}`}>{row.description_mode === "with_description" ? "بوصف · متوسطة" : "بدون وصف · أقل"}</span></td>
+      <td><span className={`priority-tag ${row.request_priority || "low"}`}>{requestPriorityLabel(row)}</span></td>
       <td onClick={(e) => e.stopPropagation()}>
         <div className="quick-contact">
           {row.preferred_contact_method === "whatsapp" && row.phone && <a href={`https://wa.me/${whatsappNumber(row.phone)}`} target="_blank" rel="noreferrer" title="فتح واتساب"><MessageCircle size={17} /></a>}
@@ -1427,7 +1436,7 @@ function RequestMobileCard({ row, onOpen, onStatusChange }) {
       <p>{requestDescription(row)}</p>
       <span className="mobile-card-foot">
         <span>
-          {serviceTypeLabel(row)} · {customerTypeLabel(row)}
+          {serviceRequestLabel(row)} · {customerTypeLabel(row)}
         </span>
         <ChevronLeft size={17} />
       </span>
@@ -1549,7 +1558,7 @@ function RequestDrawer({ row, onClose }) {
             <StatusBadge row={row} />
             <span>{formatDate(row, true)}</span>
             <span>
-              {customerTypeLabel(row)} · {serviceTypeLabel(row)}
+              {customerTypeLabel(row)} · {serviceRequestLabel(row)}
             </span>
             <span>{row.source || "direct"}</span>
           </div>

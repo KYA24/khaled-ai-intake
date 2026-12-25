@@ -2,11 +2,32 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function isOwner() { return request.auth != null && request.auth.token.email == 'k.alateeq.cis@gmail.com'; }
+    function validSkillsSiteIntake(data) {
+      return data.keys().hasOnly(['intake_format','full_name','phone','service_type','service_kind','request_area','request_priority','request_description','status','submitted_at'])
+        && data.keys().hasAll(['intake_format','full_name','phone','service_type','service_kind','request_area','request_priority','request_description','status','submitted_at'])
+        && data.intake_format == 'skills_site_v1'
+        && data.full_name is string && data.full_name.size() >= 2 && data.full_name.size() <= 120
+        && data.phone is string && data.phone.matches('^\\+?[0-9]{9,15}$')
+        && data.service_type in ['short_session','service']
+        && data.service_kind in ['consultation','skill','website','tool','other']
+        && data.request_area is string && data.request_area.size() > 0 && data.request_area.size() <= 100
+        && ((data.service_kind == 'consultation'
+            && data.service_type == 'short_session'
+            && data.request_area in ['التخصص والمسار','المشاريع والهاكاثونات','الذكاء الاصطناعي والأتمتة','الأدوات الرقمية','شيء ثاني'])
+          || (data.service_kind == 'skill' && data.service_type == 'service' && data.request_area == 'تخصيص مهارة من المكتبة')
+          || (data.service_kind == 'website' && data.service_type == 'service' && data.request_area == 'بناء المواقع والواجهات')
+          || (data.service_kind == 'tool' && data.service_type == 'service' && data.request_area == 'بناء الأدوات وأتمتة الذكاء الاصطناعي')
+          || (data.service_kind == 'other' && data.service_type == 'service' && data.request_area == 'شيء ثاني'))
+        && data.request_priority in ['normal','urgent']
+        && data.request_description is string && data.request_description.size() > 0 && data.request_description.size() <= 5000
+        && data.status == 'new'
+        && data.submitted_at == request.time;
+    }
     match /intake_submissions/{submission} {
       allow read: if isOwner();
       allow update: if isOwner();
       allow delete: if isOwner();
-      allow create: if request.resource.data.keys().hasOnly(['first_name','last_name','full_name','customer_type','service_type','service_duration','organization_name','phone','email','preferred_contact_method','request_description','description_mode','request_priority','ai_need','appointment_availability','appointment_notes','request_type','submitted_at','source','referrer','landing_page','analytics','status'])
+      allow create: if validSkillsSiteIntake(request.resource.data) || (request.resource.data.keys().hasOnly(['first_name','last_name','full_name','customer_type','service_type','service_duration','organization_name','phone','email','preferred_contact_method','request_description','description_mode','request_priority','ai_need','appointment_availability','appointment_notes','request_type','submitted_at','source','referrer','landing_page','analytics','status'])
         && request.resource.data.keys().hasAll(['first_name','last_name','full_name','customer_type','service_type','service_duration','organization_name','phone','email','preferred_contact_method','request_description','description_mode','request_priority','ai_need','request_type','submitted_at','source','referrer','landing_page','analytics','status'])
         && request.resource.data.first_name is string && request.resource.data.first_name.size() >= 2 && request.resource.data.first_name.size() <= 60
         && request.resource.data.last_name is string && request.resource.data.last_name.size() <= 60
@@ -46,7 +67,7 @@ service cloud.firestore {
         && request.resource.data.analytics.session_id.size() >= 20
         && request.resource.data.analytics.session_id.size() <= 80
         && request.resource.data.analytics.source == request.resource.data.source
-        && request.resource.data.status == 'new';
+        && request.resource.data.status == 'new');
     }
     match /analytics_events/{event} {
       allow read: if isOwner();
