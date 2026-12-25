@@ -266,9 +266,9 @@ function Request({ active, choose, scope, chooseScope, showBack = false }) {
                     </select>
                     <ChevronDown size={16} aria-hidden="true" />
                   </div>
-                </Field.Root> : <Field.Root><Field.Label htmlFor="request-area">وش مجال الاستشارة؟</Field.Label>
+                </Field.Root> : <Field.Root required><Field.Label htmlFor="request-area">وش مجال الاستشارة؟ <Field.RequiredIndicator /></Field.Label>
                   <div className="field-select">
-                    <select id="request-area" name="area" defaultValue="">
+                    <select id="request-area" name="area" defaultValue="" required>
                       <option value="">اختر المجال</option>
                       {consultationAreas.map((area) => <option key={area}>{area}</option>)}
                     </select>
