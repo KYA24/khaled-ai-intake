@@ -9,7 +9,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Magnetic, Reveal } from './motion.jsx';
 import { Testimonials } from './Testimonials.jsx';
-import { buildRequest, requestAreas, services, submitRequest } from './intake.js';
+import { buildRequest, consultationAreas, serviceScopes, services, submitRequest } from './intake.js';
 import { trackSite } from './siteAnalytics.js';
 import skillMarkdown from './SKILL.md?raw';
 
@@ -18,7 +18,7 @@ const skillSource = 'https://github.com/KYA24/visual-platform-guide';
 const libraryRoute = '#/skills';
 const detailRoute = '#/skills/visual-platform-guide';
 const skillZip = asset('visual-platform-guide.zip');
-const serviceIcons = { consultation: MessageCircle, guide: Layers3, design: PenLine };
+const serviceIcons = { consultation: MessageCircle, service: Layers3 };
 const stars = Array.from({ length: 50 }, (_, index) => ({
   '--x': `${(index * 73.19 + 4) % 100}%`, '--y': `${(index * 47.63 + 7) % 100}%`,
   '--size': `${index % 11 === 0 ? 3 : index % 3 === 0 ? 2 : 1}px`,
@@ -57,7 +57,7 @@ function Chip({ small = false }) {
   </Magnetic>;
 }
 
-function Header({ detail, libraryPage, onRequest }) {
+function Header({ detail, libraryPage, onRequest, onTestimonials }) {
   return <header className="topbar wrap">
     <a href="#top" className="identity" aria-label="خالد العتيق، الرئيسية">
       <Magnetic as="span" strength={4}><img src={asset('khaled-tiktok.webp')} width="40" height="40" alt="صورة خالد العتيق من تيك توك" /></Magnetic>
@@ -66,7 +66,7 @@ function Header({ detail, libraryPage, onRequest }) {
     <nav aria-label="التنقل الرئيسي">
       <a href="#top" aria-current={detail || libraryPage ? undefined : 'page'}>الرئيسية</a>
       {!detail && !libraryPage && <a href={libraryRoute}>مكتبة المهارات</a>}
-      {!detail && <a href="#testimonials">تجارب العملاء</a>}
+      {!detail && <a href="#testimonials" onClick={onTestimonials}>تجارب العملاء</a>}
       <a href="#request" onClick={(event) => { event.preventDefault(); onRequest(); }}>طلب خدمة</a>
     </nav>
   </header>;
@@ -75,10 +75,12 @@ function Header({ detail, libraryPage, onRequest }) {
 function Welcome({ onRequest }) {
   return <section className="welcome wrap" aria-labelledby="welcome-title">
     <div className="welcome-main">
-      <Text className="marker eyebrow">خالد العتيق · مساحة المهارات والخدمات</Text>
+      <div className="identity welcome-identity">
+        <Magnetic as="span" strength={4}><img src={asset('khaled-tiktok.webp')} width="40" height="40" alt="صورة خالد العتيق" /></Magnetic>
+        <span>خالد العتيق</span>
+      </div>
       <Heading as="h1" id="welcome-title">حياك <em>الله!</em></Heading>
       <p className="welcome-question">سم، وش بغيت؟</p>
-      <Text className="welcome-copy">ابدأ بطلب خدمة، أو استكشف المهارات المتاحة.</Text>
       <div className="welcome-actions">
         <a href="#request" className="action solid welcome-action" onClick={(event) => { event.preventDefault(); onRequest(); }}>
           <span><strong>طلب خدمة</strong><small>خلّنا نبدأ باحتياجك</small></span><ArrowLeft size={21} aria-hidden="true" />
@@ -117,14 +119,14 @@ function Hero() {
         }}>
           <form className="search-form" role="search" onSubmit={(event) => { event.preventDefault(); setOpen(true); }}>
             <div className="search-field"><Search size={19} aria-hidden="true" />
-              <Input ref={input} type="search" aria-label="اسم المهارة" aria-controls="skill-library" value={query}
+              <Input ref={input} type="search" aria-label="اسم المهارة" aria-controls="skill-library-panel" value={query}
                 onClick={() => setOpen(true)} onFocus={() => setOpen(true)}
                 onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
                 placeholder="اكتب اسم المهارة أو الدليل" autoComplete="off" />
             </div>
-            <Action type="submit" variant="solid" aria-expanded={open} aria-controls="skill-library">ابحث <ChevronDown size={17} /></Action>
+            <Action type="submit" variant="solid" aria-expanded={open} aria-controls="skill-library-panel">ابحث <ChevronDown size={17} /></Action>
           </form>
-          <div id="skill-library" className="library-region" inert={!open}>
+          <div id="skill-library-panel" className="library-region" inert={!open}>
             <AnimatePresence initial={false}>
               {open && <motion.div className="library-transition" initial={reduced ? false : { height: 0, opacity: 0, y: -7 }}
                 animate={{ height: 'auto', opacity: 1, y: 0 }} exit={{ height: 0, opacity: 0, y: -7 }}
@@ -155,7 +157,7 @@ function Hero() {
           <a href={skillZip} download onClick={() => trackSite('skill_download')} className="latest-download" aria-label="تنزيل مهارة دليل الأنظمة"><Download size={16} /><span>تنزيل</span></a>
         </div>
       </Reveal>
-      <a className="next-link" href="#visual-platform-guide" aria-label="انزل إلى نبذة المهارة"><ArrowDown size={16} /></a>
+      <a className="next-link" href="#visual-platform-guide" onClick={(event) => { event.preventDefault(); document.getElementById('visual-platform-guide')?.scrollIntoView({ behavior: 'smooth' }); }} aria-label="انزل إلى نبذة المهارة"><ArrowDown size={16} /></a>
     </section>
   </>;
 }
@@ -184,12 +186,14 @@ function Featured({ requestGuide }) {
   </section>;
 }
 
-function Request({ active, choose }) {
+function Request({ active, choose, scope, chooseScope, showBack = false }) {
   const [submission, setSubmission] = useState({ state: 'idle' });
   const inFlight = useRef(false);
   const attempt = useRef(null);
   const panel = useRef(null);
   const service = services.find(({ id }) => id === active);
+  const selectedScope = serviceScopes.find(({ id }) => id === scope);
+  const descriptionPrompt = active === 'service' && selectedScope ? selectedScope.prompt : service?.prompt;
 
   useEffect(() => {
     setSubmission({ state: 'idle' });
@@ -219,6 +223,7 @@ function Request({ active, choose }) {
       await submitRequest(payload, attempt.current.id);
       trackSite('request_sent');
       form.reset();
+      chooseScope('');
       setSubmission({ state: 'sent' });
     } catch {
       setSubmission({ state: 'error', message: 'ما قدرنا نؤكد وصول الطلب. بياناتك باقية؛ جرّب الإرسال مرة ثانية.' });
@@ -231,35 +236,45 @@ function Request({ active, choose }) {
   const sent = submission.state === 'sent';
 
   return <section className="request wrap section-space" id="request" aria-labelledby="request-title">
+    {showBack && <a href="#top" className="back-link"><ArrowRight size={16} /> رجوع للرئيسية</a>}
     <div className="request-grid">
       <div className="request-main">
         <Reveal>
-          <Heading as="h2" id="request-title">اطلب <em>تنفيذ خدمة</em></Heading>
-          <Text className="lead">اختر نوع الخدمة عشان تظهر لك تفاصيل الطلب.</Text>
+          <Heading as="h2" id="request-title">أبشر، <em>وش تحتاج؟</em></Heading>
+          <Text className="lead">اختر بين الاستشارة أو الخدمة، وخلّنا نرتّب لك الموضوع.</Text>
         </Reveal>
         <Reveal delay={0.06}><fieldset className="service-picker" disabled={sending}>
-          <legend className="sr-only">نوع الخدمة</legend>
-          {services.map(({ id, title, hint }) => { const Icon = serviceIcons[id]; return <label key={id} className="service-choice" data-glow>
+          <legend className="sr-only">نوع الطلب</legend>
+          {services.map(({ id, title }) => { const Icon = serviceIcons[id]; return <label key={id} className="service-choice" data-glow>
             <input type="radio" name="service" value={id} checked={active === id} onChange={() => choose(id)} />
-            <span className="choice-body"><Icon size={23} /><strong>{title}</strong><small>{hint}</small><span className="choice-check" aria-hidden="true"><Check size={11} /></span></span>
+            <span className="choice-body"><Icon size={23} /><strong>{title}</strong><span className="choice-check" aria-hidden="true"><Check size={11} /></span></span>
           </label>; })}
         </fieldset></Reveal>
         <div className={`form-reveal${service ? ' is-open' : ''}`} inert={!service}>
           <div className="form-clip">
             <Box ref={panel} className="request-panel" as="form" onSubmit={send} onChange={() => { if (submission.state === 'error') setSubmission({ state: 'idle' }); }} aria-busy={sending}>
-              <Heading as="h3" className="marker">تفاصيل الطلب</Heading>
+              <Heading as="h3" className="marker">تفاصيل طلبك</Heading>
+              {service && <Text className="choice-hint">{service.hint}</Text>}
               <fieldset className="form-fields" disabled={sending || sent} inert={sent}>
                 <Field.Root required><Field.Label>الاسم <Field.RequiredIndicator /></Field.Label><Input name="name" placeholder="اسمك الكامل" autoComplete="name" minLength={2} maxLength={120} required pattern=".*\S.*" /></Field.Root>
                 <Field.Root required><Field.Label>رقم التواصل <Field.RequiredIndicator /></Field.Label><Input name="phone" type="tel" dir="ltr" placeholder="05XXXXXXXX" autoComplete="tel" maxLength={25} required /></Field.Root>
-                <Field.Root><Field.Label htmlFor="request-area">مجال الطلب</Field.Label>
+                {active === 'service' ? <Field.Root required><Field.Label htmlFor="service-scope">وش نوع الخدمة؟ <Field.RequiredIndicator /></Field.Label>
                   <div className="field-select">
-                    <select id="request-area" name="area" defaultValue="">
-                      <option value="">اختر المجال</option>
-                      {requestAreas.map((area) => <option key={area}>{area}</option>)}
+                    <select id="service-scope" name="serviceScope" value={scope} onChange={(event) => chooseScope(event.target.value)} required>
+                      <option value="">اختر نوع الخدمة</option>
+                      {serviceScopes.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
                     </select>
                     <ChevronDown size={16} aria-hidden="true" />
                   </div>
-                </Field.Root>
+                </Field.Root> : <Field.Root><Field.Label htmlFor="request-area">وش مجال الاستشارة؟</Field.Label>
+                  <div className="field-select">
+                    <select id="request-area" name="area" defaultValue="">
+                      <option value="">اختر المجال</option>
+                      {consultationAreas.map((area) => <option key={area}>{area}</option>)}
+                    </select>
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </div>
+                </Field.Root>}
                 <fieldset className="priority-field"><legend>الأولوية</legend>
                   <div className="priority-options">
                     {['عادي', 'عاجل'].map((priority) => <label key={priority}>
@@ -268,13 +283,13 @@ function Request({ active, choose }) {
                     </label>)}
                   </div>
                 </fieldset>
-                <Field.Root required className="full-field"><Field.Label>وصف الطلب <Field.RequiredIndicator /></Field.Label><Textarea name="description" placeholder={service?.prompt} maxLength={5000} required onInput={(event) => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'اكتب وصف الطلب.')} /></Field.Root>
+                <Field.Root required className="full-field"><Field.Label>وصف الطلب <Field.RequiredIndicator /></Field.Label><Textarea name="description" placeholder={descriptionPrompt} maxLength={5000} required onInput={(event) => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'اكتب وصف الطلب.')} /></Field.Root>
               </fieldset>
               <Flex gap="3" wrap="wrap" align="center" className="form-actions">
                 {sent
                   ? <Action type="button" onClick={() => { attempt.current = null; setSubmission({ state: 'idle' }); }}>إرسال طلب آخر</Action>
-                  : <Action variant="solid" type="submit" disabled={!service || sending}>{sending ? 'جاري إرسال الطلب…' : 'أرسل الطلب'} <ArrowDownLeft size={17} /></Action>}
-                <Text role="status">{sent ? 'وصل طلبك لخالد.' : ''}</Text>
+                  : <Action variant="solid" type="submit" disabled={!service || sending}>{sending ? 'جاري إرسال طلبك…' : 'أرسل طلبك'} <ArrowDownLeft size={17} /></Action>}
+                <Text role="status">{sent ? 'أبشر، وصل طلبك لخالد.' : ''}</Text>
               </Flex>
               {submission.state === 'error' && <Text className="request-error" role="alert">{submission.message}</Text>}
             </Box>
@@ -290,7 +305,7 @@ function SkillDetail({ requestGuide }) {
   const bareMarkdown = skillMarkdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n+/, '');
   const frontmatter = skillMarkdown.slice(0, skillMarkdown.indexOf('# Visual Platform Guide')).trim();
   return <main id="main" className="detail wrap">
-    <a href="#visual-platform-guide" className="back-link"><ArrowRight size={16} /> رجوع للمهارات</a>
+    <a href={libraryRoute} className="back-link"><ArrowRight size={16} /> رجوع للمهارات</a>
     <div className="detail-title">
       <div><Text className="marker eyebrow">محتوى المهارة</Text><Heading as="h1">دليل <em>الأنظمة</em></Heading></div>
       <Flex className="actions" gap="3" wrap="wrap">
@@ -322,6 +337,7 @@ function SkillDetail({ requestGuide }) {
 export default function App() {
   const [hash, setHash] = useState(window.location.hash);
   const [active, setActive] = useState('');
+  const [scope, setScope] = useState('');
   const detail = hash === detailRoute || hash.startsWith(`${detailRoute}/`);
   const libraryPage = hash === libraryRoute;
   const requestPage = hash === '#request';
@@ -336,20 +352,57 @@ export default function App() {
 
   useEffect(() => {
     document.title = detail ? 'دليل الأنظمة | خالد العتيق' : libraryPage ? 'مكتبة المهارات | خالد العتيق' : requestPage ? 'طلب خدمة | خالد العتيق' : 'خالد العتيق | مهارات وخدمات';
-    const id = detail ? hash.slice(detailRoute.length + 1) : requestPage ? 'request' : hash.slice(1);
-    const target = document.getElementById(id);
-    if (target && (requestPage || detail)) target.scrollIntoView();
-    else if (detail || libraryPage) window.scrollTo({ top: 0, behavior: 'instant' });
+    const id = detail ? hash.slice(detailRoute.length + 1) : hash.slice(1);
+    const target = id ? document.getElementById(id) : null;
+    if (detail && target) target.scrollIntoView();
+    else if (detail || libraryPage || requestPage) window.scrollTo({ top: 0, behavior: 'instant' });
+    else if (target) target.scrollIntoView();
   }, [detail, hash, libraryPage, requestPage]);
 
+  function navigate(nextHash) {
+    const normalized = nextHash.startsWith('#') ? nextHash : `#${nextHash}`;
+    setHash(normalized);
+    try {
+      if (window.location.hash !== normalized) window.location.hash = normalized;
+    } catch {}
+  }
+
+  function openRequest() {
+    if (hash === '#request') window.scrollTo({ top: 0, behavior: 'smooth' });
+    else navigate('#request');
+  }
+
   function requestService() {
-    setActive('guide');
-    if (window.location.hash === '#request') document.getElementById('request')?.scrollIntoView();
-    else window.location.hash = 'request';
+    openRequest();
   }
 
   function requestGuide() {
-    requestService();
+    setActive('service');
+    setScope('skill');
+    openRequest();
+  }
+
+  function scrollToTestimonials(event) {
+    const target = document.getElementById('testimonials');
+    if (target) {
+      event.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth' });
+    }
+  }
+
+  function handleInternalLink(event) {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (!href) return;
+    event.preventDefault();
+    if (href === '#top') {
+      navigate('#top');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    navigate(href);
   }
 
   function glow(event) {
@@ -361,17 +414,17 @@ export default function App() {
     target.style.setProperty('--pointer-y', `${event.clientY - bounds.top}px`);
   }
 
-  return <MotionConfig reducedMotion="user"><Box className="site" id="top" onPointerMove={glow}>
+  return <MotionConfig reducedMotion="user"><Box className="site" id="top" onPointerMove={glow} onClick={handleInternalLink}>
     <div className="starlight" aria-hidden="true">{stars.map((style, i) => <i key={i} style={style} />)}</div>
     <a className="skip" href={detail ? `${detailRoute}/markdown` : '#main'}>تخطّ إلى المحتوى</a>
-    <Header detail={detail} libraryPage={libraryPage} onRequest={requestService} />
+    {(detail || libraryPage || requestPage) && <Header detail={detail} libraryPage={libraryPage} onRequest={requestService} onTestimonials={scrollToTestimonials} />}
     {detail ? <SkillDetail requestGuide={requestGuide} /> : requestPage ? <main id="main">
-      <Request active={active} choose={setActive} />
+      <Request active={active} choose={setActive} scope={scope} chooseScope={setScope} showBack />
       <Testimonials compact />
     </main> : libraryPage ? <main id="main">
-      <Hero /><Featured requestGuide={requestGuide} /><Request active={active} choose={setActive} />
+      <Hero /><Featured requestGuide={requestGuide} /><Request active={active} choose={setActive} scope={scope} chooseScope={setScope} />
       <Testimonials compact />
     </main> : <main id="main"><Welcome onRequest={requestService} /></main>}
-    <footer className="footer wrap"><span>خالد العتيق</span><a href={detail ? libraryRoute : '#testimonials'}>{detail ? 'مكتبة المهارات' : 'تجارب العملاء'}</a></footer>
+    <footer className="footer wrap"><span>خالد العتيق</span><a href={detail ? libraryRoute : '#testimonials'} onClick={detail ? undefined : scrollToTestimonials}>{detail ? 'مكتبة المهارات' : 'تجارب العملاء'}</a></footer>
   </Box></MotionConfig>;
 }

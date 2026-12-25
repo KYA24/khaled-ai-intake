@@ -1,9 +1,15 @@
-export const requestAreas = ['الأدوات الرقمية', 'الذكاء الاصطناعي والأتمتة', 'المنصات والواجهات', 'المحتوى والعروض', 'أخرى'];
+export const consultationAreas = ['التخصص والمسار', 'المشاريع والهاكاثونات', 'الذكاء الاصطناعي والأتمتة', 'الأدوات الرقمية', 'شيء ثاني'];
+
+export const serviceScopes = [
+  { id: 'skill', label: 'تنفيذ أو تخصيص مهارة من المكتبة', prompt: 'وش المهارة اللي تبيها من المكتبة، وش التعديل اللي بخاطرك؟' },
+  { id: 'website', label: 'بناء موقع أو واجهة', prompt: 'عطني فكرة الموقع أو الواجهة، ومن بيستخدمها؟' },
+  { id: 'tool', label: 'بناء أداة أو أتمتة بالذكاء الاصطناعي', prompt: 'وش الشغلة أو المشكلة اللي تبغى الأداة تخلّصها عنك؟' },
+  { id: 'other', label: 'شيء ثاني', prompt: 'اشرح لي اللي بخاطرك وبنشوف كيف نضبطه لك.' },
+];
 
 export const services = [
-  { id: 'consultation', title: 'استشارة', hint: 'مناقشة فكرة أو الحصول على توجيه.', prompt: 'وش الموضوع اللي حاب تناقشه؟' },
-  { id: 'guide', title: 'إعداد دليل', hint: 'دليل مصوّر لأداة أو نظام.', prompt: 'وش النظام أو الأداة؟ ومن بيستخدم الدليل؟' },
-  { id: 'design', title: 'تصميم وتنظيم', hint: 'تصميم محتوى أو ترتيب مادة موجودة.', prompt: 'وش المحتوى اللي تبغى تصممه أو ترتّبه؟' },
+  { id: 'consultation', title: 'استشارة', hint: 'نجلس سوا نرتّب أفكارك، نحدد مسارك، أو نحل مشكلة واقفة معك.', prompt: 'عطني فكرة سريعة عن الموضوع اللي ودك نناقشه؟' },
+  { id: 'service', title: 'خدمة', hint: 'ننفّذ لك مهارة من المكتبة، أو نبني لك موقع أو أداة على مقاسك.', prompt: 'اشرح لي المطلوب باختصار، ولمن بتكون الخدمة؟' },
 ];
 
 export function buildRequest(service, form) {
@@ -14,17 +20,21 @@ export function buildRequest(service, form) {
     .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0))
     .replace(/[\s().-]/g, '');
   const description = value('description');
+  const isConsultation = service.id === 'consultation';
+  const scope = isConsultation ? null : serviceScopes.find(({ id }) => id === value('serviceScope'));
+
   if (name.length < 2 || name.length > 120) throw new Error('اكتب اسمك بحرفين على الأقل.');
   if (!/^\+?[0-9]{9,15}$/.test(phone)) throw new Error('اكتب رقم تواصل صحيح من ٩ إلى ١٥ رقمًا.');
+  if (!isConsultation && !scope) throw new Error('اختر نوع الخدمة المطلوبة.');
   if (!description || description.length > 5000) throw new Error('اكتب وصفًا للطلب لا يتجاوز ٥٠٠٠ حرف.');
 
   return {
     intake_format: 'skills_site_v1',
     full_name: name,
     phone,
-    service_type: service.id === 'consultation' ? 'short_session' : 'service',
-    service_kind: service.id,
-    request_area: value('area'),
+    service_type: isConsultation ? 'short_session' : 'service',
+    service_kind: isConsultation ? 'consultation' : scope.id,
+    request_area: isConsultation ? value('area') : scope.label,
     request_priority: value('priority') === 'عاجل' ? 'urgent' : 'normal',
     request_description: description,
     status: 'new',

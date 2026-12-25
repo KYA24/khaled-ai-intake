@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Heading, Text } from '@chakra-ui/react';
-import { ArrowLeft, ArrowRight, Maximize2, Pause, Play, X } from 'lucide-react';
+import { Heading } from '@chakra-ui/react';
+import { Maximize2, X } from 'lucide-react';
 import { useInView, useReducedMotion } from 'framer-motion';
 import { Magnetic, Reveal } from './motion.jsx';
 
@@ -18,23 +18,27 @@ const rows = [feedback.slice(0, 4), feedback.slice(4)];
 
 function FeedbackRow({ messages, reverse, running, reduced, rowRef, onShow }) {
   const copies = useRef(null);
+  const drag = useRef({ active: false, moved: false, startX: 0, startScroll: 0, pointerId: null });
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     if (!running || !rowRef.current || !copies.current) return;
     const view = rowRef.current;
     const duplicate = copies.current;
     let period = duplicate.offsetLeft;
-    let position = view.scrollLeft % period;
+    let position = period > 0 ? view.scrollLeft % period : view.scrollLeft;
     let lastTime;
     let frame;
 
     const observer = new ResizeObserver(() => { period = duplicate.offsetLeft; });
     observer.observe(view);
     function advance(time) {
-      if (lastTime !== undefined && period > 0) {
+      if (lastTime !== undefined && period > 0 && !drag.current.active) {
         const step = Math.min(time - lastTime, 48) * (reverse ? -0.027 : 0.025);
         position = (position + step + period) % period;
         view.scrollLeft = position;
+      } else if (drag.current.active && period > 0) {
+        position = ((view.scrollLeft % period) + period) % period;
       }
       lastTime = time;
       frame = requestAnimationFrame(advance);
@@ -43,13 +47,49 @@ function FeedbackRow({ messages, reverse, running, reduced, rowRef, onShow }) {
     return () => { cancelAnimationFrame(frame); observer.disconnect(); };
   }, [reverse, rowRef, running]);
 
-  return <div ref={rowRef} dir="ltr" className="feedback-row" aria-label={reverse ? 'الصف الثاني' : 'الصف الأول'} tabIndex={0}>
+  function onPointerDown(event) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const view = rowRef.current;
+    if (!view) return;
+    drag.current = { active: true, moved: false, startX: event.clientX, startScroll: view.scrollLeft, pointerId: event.pointerId };
+  }
+
+  function onPointerMove(event) {
+    if (!drag.current.active || event.pointerId !== drag.current.pointerId) return;
+    const view = rowRef.current;
+    if (!view) return;
+    const dx = event.clientX - drag.current.startX;
+    if (!drag.current.moved && Math.abs(dx) > 5) {
+      drag.current.moved = true;
+      setDragging(true);
+      try { view.setPointerCapture(event.pointerId); } catch {}
+    }
+    if (!drag.current.moved) return;
+    const period = copies.current?.offsetLeft || 0;
+    const next = drag.current.startScroll - dx;
+    view.scrollLeft = period > 0 ? ((next % period) + period) % period : next;
+  }
+
+  function endDrag(event) {
+    if (!drag.current.active || event.pointerId !== drag.current.pointerId) return;
+    const view = rowRef.current;
+    drag.current.active = false;
+    setDragging(false);
+    try { if (view?.hasPointerCapture(event.pointerId)) view.releasePointerCapture(event.pointerId); } catch {}
+    setTimeout(() => { drag.current.moved = false; }, 0);
+  }
+
+  return <div ref={rowRef} dir="ltr" className={`feedback-row${dragging ? ' is-dragging' : ''}`}
+    aria-label={reverse ? 'الصف الثاني' : 'الصف الأول'} tabIndex={0}
+    onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}>
     {[false, ...(!reduced ? [true] : [])].map((duplicate) => <div key={String(duplicate)}
       ref={duplicate ? copies : undefined} className="feedback-group" aria-hidden={duplicate || undefined}>
       {messages.map((message) => <button key={message.src} className="feedback-card" type="button"
-        tabIndex={duplicate ? -1 : undefined} onClick={() => onShow(message)} aria-label={`${message.alt} افتح الرسالة كاملة`}>
+        tabIndex={duplicate ? -1 : undefined}
+        onClick={(event) => { if (drag.current.moved) { event.preventDefault(); return; } onShow(message); }}
+        aria-label={`${message.alt} افتح الرسالة كاملة`}>
         <Magnetic strength={5} className="feedback-photo">
-          <img src={message.src} alt="" loading="lazy" />
+          <img src={message.src} alt="" loading="lazy" draggable="false" />
         </Magnetic>
         <span className="expand-message" aria-hidden="true"><Maximize2 size={14} /></span>
       </button>)}
@@ -65,9 +105,6 @@ export function Testimonials({ compact = false }) {
   const closeButton = useRef(null);
   const onScreen = useInView(sectionRef, { amount: 0.13 });
   const reduced = useReducedMotion();
-  const [paused, setPaused] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [selected, setSelected] = useState(null);
 
   useEffect(() => {
@@ -79,41 +116,16 @@ export function Testimonials({ compact = false }) {
     }
   }, [selected]);
 
-  function moveRows(direction) {
-    setPaused(true);
-    for (const ref of [first, second]) {
-      const row = ref.current;
-      const step = row.querySelector('.feedback-card').offsetWidth + 16;
-      const max = row.scrollWidth - row.clientWidth;
-      const next = row.scrollLeft + step * direction;
-      row.scrollTo({ left: row.scrollLeft <= 1 && direction < 0 ? max : row.scrollLeft >= max - 1 && direction > 0 ? 0 : next,
-        behavior: reduced ? 'instant' : 'smooth' });
-    }
-  }
-
   return <section className={"feedback wrap section-space" + (compact ? " feedback-compact" : "")} id="testimonials" aria-labelledby="feedback-title" ref={sectionRef}>
     <Reveal className="feedback-head">
       <div>
-        <Text className="marker eyebrow">من رسائل العملاء</Text>
         <Heading as="h2" id="feedback-title">تجارب <em>العملاء</em></Heading>
-        <Text className="lead">رسائل من عملاء بعد جلسات الاستشارة.</Text>
-      </div>
-      <div className="feedback-controls" aria-label="التحكم بتجارب العملاء">
-        <button type="button" className="icon-button" aria-label="حرّك الرسائل لليمين" onClick={() => moveRows(-1)}><ArrowRight size={17} /></button>
-        <button type="button" className="icon-button" aria-label="حرّك الرسائل لليسار" onClick={() => moveRows(1)}><ArrowLeft size={17} /></button>
-        {!reduced && <button type="button" className="icon-button" aria-label={paused ? 'تشغيل الحركة' : 'إيقاف الحركة'} onClick={() => setPaused(!paused)}>
-          {paused ? <Play size={15} /> : <Pause size={15} />}
-        </button>}
       </div>
     </Reveal>
-    <div className="feedback-crops" onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHovered(true); }}
-      onPointerLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
-      onPointerDown={(e) => { if (e.pointerType !== 'mouse') setPaused(true); }}>
+    <div className="feedback-crops">
       {rows.map((messages, index) => <Reveal key={messages[0].src} delay={index * 0.08}>
         <FeedbackRow rowRef={index ? second : first} messages={messages} reverse={Boolean(index)} reduced={reduced}
-          running={onScreen && !reduced && !paused && !hovered && !focused && !selected} onShow={setSelected} />
+          running={onScreen && !reduced && !selected} onShow={setSelected} />
       </Reveal>)}
     </div>
     <dialog ref={dialog} className="feedback-dialog" aria-label="لقطة تجربة العميل" onCancel={(event) => { event.preventDefault(); setSelected(null); }}>
