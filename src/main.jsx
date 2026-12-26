@@ -59,7 +59,7 @@ import "./premium-intake.css";
 import "./intake-refinement.css";
 import "./liveReports.css";
 import { CONTENT_STUDIO_PATH } from "./contentStudio";
-import WeeklySupportSection from "./WeeklySupportSection";
+// import WeeklySupportSection from "./WeeklySupportSection"; // مخفي بناءً على طلب المستخدم
 import "./weekly-support.css";
 import { REQUEST_TYPE_OPTIONS, serviceDurationFor } from "./requestClassification";
 import { AI_REVIEW_VERSION, aiTypeSuggestion, needsRequestAnalysis, requestAIHash, requestAIInput } from "./requestAI";
@@ -780,7 +780,7 @@ function AdminApp() {
     <main className="admin-shell">
       <AdminHeader user={auth.user} />
       <Stats rows={rows} />
-      <WeeklySupportSection rows={rows} onOpen={(row) => setSelectedId(row.id)} />
+      {/* <WeeklySupportSection rows={rows} onOpen={(row) => setSelectedId(row.id)} /> */}
       <section className="requests">
         <div className="requests-head">
           <div>
