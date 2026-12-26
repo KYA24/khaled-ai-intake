@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowLeft,
@@ -38,6 +38,7 @@ import {
   submitIntake,
   subscribeAnalyticsEvents,
   subscribeAIUsageEvents,
+  subscribeWeeklyHelpSettings,
   subscribeSubmissions,
   updateSubmission,
   saveLiveSession,
@@ -53,11 +54,18 @@ import "./intro-hold.css";
 import "./admin-review.css";
 import "./admin-analytics.css";
 import { focusTimeline } from "./analyticsTimeline";
-import { draftAIConfigured, generateDraftMessage } from "./draftAI";
+import { analyzeRequest, draftAIConfigured } from "./draftAI";
 import "./premium-intake.css";
 import "./intake-refinement.css";
 import "./liveReports.css";
+import { CONTENT_STUDIO_PATH } from "./contentStudio";
+import WeeklySupportSection from "./WeeklySupportSection";
+import "./weekly-support.css";
+import { REQUEST_TYPE_OPTIONS, serviceDurationFor } from "./requestClassification";
+import { AI_REVIEW_VERSION, aiTypeSuggestion, needsRequestAnalysis, requestAIHash, requestAIInput } from "./requestAI";
+import { summarizeRequestStates } from "./requestMetrics";
 
+const ContentStudio = lazy(() => import("./ContentStudio"));
 const OWNER_EMAIL = "k.alateeq.cis@gmail.com";
 const PORTFOLIO_URL = import.meta.env.VITE_PORTFOLIO_URL || "https://khaled-alateeq.netlify.app";
 const BOOKING_URL = import.meta.env.VITE_BOOKING_URL || "";
@@ -596,7 +604,11 @@ function AdminApp() {
     [analyticsEvents, setAnalyticsEvents] = useState([]),
     [analyticsError, setAnalyticsError] = useState(""),
     [aiUsageEvents, setAIUsageEvents] = useState([]),
-    [aiUsageError, setAIUsageError] = useState("");
+    [aiUsageError, setAIUsageError] = useState(""),
+    [weeklySettings, setWeeklySettings] = useState(undefined);
+  const analysisInFlight = useRef(new Set());
+  const analysisAttempted = useRef(new Set());
+  const analysisCircuitOpen = useRef(false);
   useEffect(() => {
     document.title = "طلبات خالد · AI Workflow";
     const manifest = document.createElement("link");
@@ -616,13 +628,37 @@ function AdminApp() {
           ),
         )
         .then(() =>
-          navigator.serviceWorker.register("/admin-sw-v3.js", {
+          navigator.serviceWorker.register("/admin-sw-v4.js", {
             scope: "/admin/",
           }),
         )
         .catch(() => {});
     }
-    return () => manifest.remove();
+    const checkVersion = () => {
+      fetch("/app-version.json", { cache: "no-store" })
+        .then((response) => response.json())
+        .then(({ version }) => {
+          const key = "khaled-admin-version";
+          const loaded = localStorage.getItem(key);
+          if (loaded && loaded !== version) {
+            localStorage.setItem(key, version);
+            location.reload();
+          } else if (!loaded) {
+            localStorage.setItem(key, version);
+          }
+        })
+        .catch(() => {});
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") checkVersion();
+    };
+    const versionTimer = window.setInterval(checkVersion, 60_000);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(versionTimer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      manifest.remove();
+    };
   }, []);
   useEffect(
     () =>
@@ -634,13 +670,53 @@ function AdminApp() {
   );
   useEffect(() => {
     if (auth.user?.email !== OWNER_EMAIL) return;
-    if (window.location.pathname.startsWith("/admin/live-reports")) return;
+    if (window.location.pathname.startsWith("/admin/live-reports") || window.location.pathname === CONTENT_STUDIO_PATH || window.location.pathname === CONTENT_STUDIO_PATH + "/") return;
     if (window.location.pathname.startsWith("/admin/ai-usage"))
       return subscribeAIUsageEvents(setAIUsageEvents, (e) => setAIUsageError(e.message));
     if (window.location.pathname.startsWith("/admin/analytics"))
       return subscribeAnalyticsEvents(setAnalyticsEvents, (e) => setAnalyticsError(e.message));
     return subscribeSubmissions(setRows, (e) => setDataError(e.message));
   }, [auth.user]);
+  useEffect(() => {
+    if (auth.user?.email !== OWNER_EMAIL || window.location.pathname !== "/admin") return;
+    return subscribeWeeklyHelpSettings(setWeeklySettings, () => setWeeklySettings(null));
+  }, [auth.user]);
+  useEffect(() => {
+    if (auth.user?.email !== OWNER_EMAIL || !draftAIConfigured || weeklySettings === undefined || !rows.length || analysisInFlight.current.size > 0 || analysisCircuitOpen.current) return;
+    const settings = { ...(weeklySettings || { free_mode: true, free_trial_ends_on: "" }), bookingUrl: BOOKING_URL };
+    const candidate = rows.find((row) => {
+      const input = requestAIInput(row, settings);
+      const hash = requestAIHash(input);
+      return needsRequestAnalysis(row, hash) && !analysisInFlight.current.has(row.id) && !analysisAttempted.current.has(`${row.id}:${hash}`);
+    });
+    if (!candidate) return;
+    const input = requestAIInput(candidate, settings);
+    const inputHash = requestAIHash(input);
+    input.inputHash = inputHash;
+    analysisInFlight.current.add(candidate.id);
+    analysisAttempted.current.add(`${candidate.id}:${inputHash}`);
+    const run = async () => {
+      try {
+        await updateSubmission(candidate.id, { ai_review: { ...(candidate.ai_review || {}), schema_version: AI_REVIEW_VERSION, input_hash: inputHash, status: "processing", started_at: new Date().toISOString() } });
+        const result = await analyzeRequest(input);
+        if (result.inputHash !== inputHash) throw new Error("stale-analysis-response");
+        const preserveDraft = candidate.draft_source === "manual" || candidate.draft_status === "approved";
+        const changes = {
+          ai_review: { schema_version: result.schemaVersion || AI_REVIEW_VERSION, input_hash: inputHash, status: "ready", ...result.analysis, provider: result.meta?.provider || "cloudflare", model: result.meta?.model || "", prompt_version: result.meta?.promptVersion || "review-v3", generated_at: result.meta?.generatedAt || new Date().toISOString() },
+        };
+        if (!preserveDraft) Object.assign(changes, { draft_message: result.draft.text, draft_source: result.meta?.provider === "safe-template" ? "safe-template-fallback" : "glm-auto", draft_status: "generated", draft_input_hash: inputHash });
+        await updateSubmission(candidate.id, changes);
+        void recordAIUsageEvent({ provider: result.meta?.provider, model: result.meta?.model, feature: "request-analysis", request_id: candidate.id, status: "success" });
+      } catch (error) {
+        analysisCircuitOpen.current = true;
+        await updateSubmission(candidate.id, { ai_review: { ...(candidate.ai_review || {}), schema_version: AI_REVIEW_VERSION, input_hash: inputHash, status: "error", last_error_code: String(error?.message || "analysis-failed").slice(0, 120) } }).catch(() => {});
+        void recordAIUsageEvent({ provider: "cloudflare", model: "", feature: "request-analysis", request_id: candidate.id, status: "error" });
+      } finally {
+        analysisInFlight.current.delete(candidate.id);
+      }
+    };
+    void run();
+  }, [auth.user, rows, weeklySettings]);
   if (auth.loading) return <AdminLoading />;
   if (!auth.user)
     return (
@@ -670,6 +746,8 @@ function AdminApp() {
         </section>
       </main>
     );
+  if (window.location.pathname === CONTENT_STUDIO_PATH || window.location.pathname === CONTENT_STUDIO_PATH + "/")
+    return <Suspense fallback={<AdminLoading />}><ContentStudio header={<AdminHeader user={auth.user} />} /></Suspense>;
   if (window.location.pathname.startsWith("/admin/live-reports"))
     return <LiveReports user={auth.user} />;
   if (window.location.pathname.startsWith("/admin/ai-usage"))
@@ -678,7 +756,7 @@ function AdminApp() {
     return <AnalyticsDashboard user={auth.user} events={analyticsEvents} error={analyticsError} />;
   const filtered = rows
     .filter((r) =>
-      [displayName(r), requestDescription(r), r.email, r.phone, r.organization_name, serviceTypeLabel(r)]
+      [displayName(r), requestDescription(r), r.email, r.phone, r.organization_name, r.request_area, r.service_kind, serviceRequestLabel(r)]
         .join(" ")
         .toLowerCase()
         .includes(queryText.toLowerCase()),
@@ -694,7 +772,7 @@ function AdminApp() {
       return sort === "oldest" ? aTime - bTime : bTime - aTime;
 	    });
 	  const typeSuggestionRows = filtered
-	    .map((row) => ({ row, suggestion: requestTypeSuggestion(row) }))
+	    .map((row) => ({ row, suggestion: aiTypeSuggestion(row) }))
 	    .filter((item) => item.suggestion)
 	    .slice(0, 4);
 	  const selected = rows.find((row) => row.id === selectedId);
@@ -702,6 +780,7 @@ function AdminApp() {
     <main className="admin-shell">
       <AdminHeader user={auth.user} />
       <Stats rows={rows} />
+      <WeeklySupportSection rows={rows} onOpen={(row) => setSelectedId(row.id)} />
       <section className="requests">
         <div className="requests-head">
           <div>
@@ -830,7 +909,7 @@ function AdminApp() {
         </div>
       </section>
       {selected && (
-        <RequestDrawer row={selected} onClose={() => setSelectedId(null)} />
+        <RequestDrawer key={selected.id} row={selected} weeklySettings={weeklySettings} onClose={() => setSelectedId(null)} />
       )}
     </main>
   );
@@ -943,6 +1022,7 @@ function AdminHeader({ user }) {
         <a href="/admin" className={window.location.pathname === "/admin" || window.location.pathname === "/admin/" ? "active" : ""}><ListChecks size={16} /> الطلبات</a>
         <a href="/admin/analytics" className={window.location.pathname.startsWith("/admin/analytics") ? "active" : ""}><BarChart3 size={16} /> التحليلات</a>
         <a href="/admin/ai-usage" className={window.location.pathname.startsWith("/admin/ai-usage") ? "active" : ""}><BarChart3 size={16} /> استخدام الذكاء</a>
+        <a href={CONTENT_STUDIO_PATH} className={window.location.pathname.replace(/\/$/, "") === CONTENT_STUDIO_PATH ? "active" : ""} aria-current={window.location.pathname.replace(/\/$/, "") === CONTENT_STUDIO_PATH ? "page" : undefined}><Sparkles size={16} /> استوديو المحتوى</a>
         <a href="/admin/live-reports" className={window.location.pathname.startsWith("/admin/live-reports") ? "active" : ""}><BarChart3 size={16} /> تحليل البثوث</a>
       </nav>
       <div className="admin-user">
@@ -1109,11 +1189,9 @@ function breakdown(events, key, labels) { const counts = {}; events.forEach((eve
 function Breakdown({ title, rows }) { const max = Math.max(...rows.map((row) => row.value), 1); return <article className="analytics-card breakdown"><h2>{title}</h2>{rows.length ? rows.map((row) => <div key={row.label}><span><b>{row.label}</b><strong>{row.value}</strong></span><i><em style={{ width: `${row.value / max * 100}%` }} /></i></div>) : <p className="mini-empty">لا توجد بيانات بعد.</p>}</article>; }
 function aggregateByDay(events, days) { const result = []; const actualDays = Math.min(days, 30); for (let offset = actualDays - 1; offset >= 0; offset--) { const date = new Date(); date.setHours(0,0,0,0); date.setDate(date.getDate() - offset); const key = date.toISOString().slice(0,10); result.push({ key, label: new Intl.DateTimeFormat("ar-SA", { day: "numeric", month: "short" }).format(date), views: 0, leads: 0 }); } events.forEach((event) => { const date = event.created_at?.toDate?.(); if (!date) return; const key = new Date(date.getFullYear(), date.getMonth(), date.getDate()).toISOString().slice(0,10); const day = result.find((item) => item.key === key); if (day && event.event_name === "form_view") day.views++; if (day && event.event_name === "generate_lead") day.leads++; }); result.max = Math.max(...result.flatMap((day) => [day.views, day.leads]), 1); return result; }
 function Stats({ rows }) {
-  const total = rows.length,
-    fresh = rows.filter((r) => requestState(r) === "new").length,
-    reviewing = rows.filter((r) => requestState(r) === "reviewing").length,
-    reviewed = rows.filter((r) => requestState(r) === "reviewed").length,
-    donePercent = total ? Math.round((reviewed / total) * 100) : 0;
+  const { total, fresh, reviewing, completed: reviewed, donePercent } = summarizeRequestStates(
+    rows.map(requestState),
+  );
   return (
     <section className="stats-board">
       <article className="overview-card">
@@ -1235,52 +1313,17 @@ function customerTypeLabel(row) {
 function serviceTypeLabel(row) {
   return { short_session: "جلسة قصيرة", deep_session: "جلسة معمقة", service: "خدمة", appointment: "طلب حجز موعد" }[row.service_type] || "طلب سابق";
 }
+function serviceRequestLabel(row) {
+  const area = typeof row.request_area === "string" ? row.request_area.trim() : "";
+  return area || serviceTypeLabel(row);
+}
+function requestPriorityLabel(row) {
+  if (row.request_priority === "urgent") return "عاجل";
+  if (row.request_priority === "normal") return "عادي";
+  return row.description_mode === "with_description" ? "بوصف · متوسطة" : "بدون وصف · أقل";
+}
 function serviceTypeLabelValue(value) {
-  return { short_session: "جلسة قصيرة", deep_session: "جلسة معمقة", service: "خدمة", appointment: "طلب حجز موعد" }[value] || "طلب سابق";
-}
-function serviceDurationFor(value) {
-  return { short_session: "20-30_min", deep_session: "up_to_60_min", service: null, appointment: null }[value] ?? null;
-}
-function requestTypeSuggestion(row) {
-  const text = `${requestDescription(row)} ${row.ai_need || ""} ${row.khaled_notes || ""}`.toLowerCase();
-  const serviceWords = [
-    "نفذ", "تنفيذ", "تسوي", "سوّي", "اسوي", "أسوي", "اصمم", "تصميم", "ابني", "بناء",
-    "اطور", "أطور", "تطوير", "موقع", "ويبسايت", "website", "داشبورد", "dashboard",
-    "حل", "حل رقمي", "نظام", "تطبيق", "برنامج", "مشروع", "بوت", "workflow", "automation",
-    "أتمتة", "اتمتة", "ربط", "تكامل", "صفحة", "landing", "portfolio", "متجر",
-  ];
-  const consultationWords = [
-    "استشارة", "استشاره", "أحدد", "احدد", "اختار", "أختار", "مسار", "مسار مهني",
-    "مهني", "وظيفي", "career", "خارطة", "رودماب", "roadmap", "توجيه", "أنصح", "انصح",
-    "مجال", "تعلم", "تعليمي", "قرار", "مراجعة", "جلسة", "جلسه", "سؤال", "تساؤل",
-    "أسئلة", "اسئلة", "إجابات", "اجابات", "استفسار", "تحليل وضعي", "وش الأنسب", "وش الانسب",
-  ];
-  const serviceScore = serviceWords.filter((word) => text.includes(word)).length;
-  const consultationScore = consultationWords.filter((word) => text.includes(word)).length;
-  if (serviceScore >= Math.max(2, consultationScore + 1) && row.service_type !== "service") {
-    const key = suggestionKey(row, "service");
-    if (row.type_suggestion?.ignored_key === key) return null;
-    return {
-      serviceType: "service",
-      confidence: serviceScore >= 4 ? "عالية" : "متوسطة",
-      reason: "الوصف يطلب تنفيذ شيء ملموس مثل موقع أو حل أو برنامج أو مشروع، لذلك يبدو أنه خدمة وليس استشارة.",
-      key,
-    };
-  }
-  if (consultationScore >= Math.max(2, serviceScore + 1) && row.service_type === "service") {
-    const key = suggestionKey(row, "deep_session");
-    if (row.type_suggestion?.ignored_key === key) return null;
-    return {
-      serviceType: "deep_session",
-      confidence: consultationScore >= 4 ? "عالية" : "متوسطة",
-      reason: "الوصف يطلب مسارًا مهنيًا أو توجيهًا أو إجابات على تساؤلات، لذلك يبدو أنه استشارة وليس خدمة تنفيذ.",
-      key,
-    };
-  }
-  return null;
-}
-function suggestionKey(row, targetType) {
-  return `${row.service_type || "unknown"}>${targetType}:${requestDescription(row).slice(0, 160)}`;
+  return { short_session: "جلسة قصيرة", deep_session: "جلسة معمقة", service: "خدمة", unclear: "طلب يحتاج توضيح", appointment: "طلب حجز موعد" }[value] || "طلب سابق";
 }
 function typeSuggestionPayload(row, suggestion, decision) {
   return {
@@ -1298,6 +1341,8 @@ async function saveTypeSuggestionDecision(id, row, action, suggestion) {
     await updateSubmission(id, {
       service_type: suggestion.serviceType,
       service_duration: serviceDurationFor(suggestion.serviceType),
+      service_type_source: "ai-approved",
+      service_type_reviewed_at: new Date().toISOString(),
       type_suggestion: typeSuggestionPayload(row, suggestion, "applied"),
     });
     return;
@@ -1318,6 +1363,14 @@ function whatsappNumber(phone) {
 function buildWhatsAppUrl(row, message) {
   if (!row?.phone) return "";
   return `https://wa.me/${whatsappNumber(row.phone)}?text=${encodeURIComponent(message || "")}`;
+}
+function standardContactMessage(row) {
+  return `السلام عليكم ${displayName(row)}، يعطيك العافية.
+
+وصل طلبك وأبشر ولا يهمك، نقدر ندخل اجتماع مبدئي مجاني نطّلع فيه على احتياجك وكيف ممكن نخدمك.
+
+اختر الوقت المناسب لك من هنا:
+https://calendar.app.google/Cvv6iFnYt3VZZXVJ8`;
 }
 function StatusBadge({ row }) {
   const state = requestState(row);
@@ -1376,7 +1429,7 @@ function RequestRow({ row, onOpen, onStatusChange }) {
       </td>
       <td>
         <span className="plain-tag">
-          {serviceTypeLabel(row)} · {customerTypeLabel(row)}
+          {serviceRequestLabel(row)} · {customerTypeLabel(row)}
         </span>
       </td>
       <td>
@@ -1384,7 +1437,7 @@ function RequestRow({ row, onOpen, onStatusChange }) {
           {requestStates.map((state) => <option key={state} value={state}>{stateLabels[state]}</option>)}
         </select>
       </td>
-      <td><span className={`priority-tag ${row.request_priority || "low"}`}>{row.description_mode === "with_description" ? "بوصف · متوسطة" : "بدون وصف · أقل"}</span></td>
+      <td><span className={`priority-tag ${row.request_priority || "low"}`}>{requestPriorityLabel(row)}</span></td>
       <td onClick={(e) => e.stopPropagation()}>
         <div className="quick-contact">
           {row.preferred_contact_method === "whatsapp" && row.phone && <a href={`https://wa.me/${whatsappNumber(row.phone)}`} target="_blank" rel="noreferrer" title="فتح واتساب"><MessageCircle size={17} /></a>}
@@ -1427,23 +1480,28 @@ function RequestMobileCard({ row, onOpen, onStatusChange }) {
       <p>{requestDescription(row)}</p>
       <span className="mobile-card-foot">
         <span>
-          {serviceTypeLabel(row)} · {customerTypeLabel(row)}
+          {serviceRequestLabel(row)} · {customerTypeLabel(row)}
         </span>
         <ChevronLeft size={17} />
       </span>
     </button>
   );
 }
-function RequestDrawer({ row, onClose }) {
-  const suggestion = requestTypeSuggestion(row);
+function RequestDrawer({ row, weeklySettings, onClose }) {
+  const suggestion = aiTypeSuggestion(row);
   const [notes, setNotes] = useState(row.khaled_notes || ""),
     [draft, setDraft] = useState(row.draft_message || ""),
     [draftSource, setDraftSource] = useState(row.draft_source || ""),
+    [requestType, setRequestType] = useState(row.service_type || ""),
     [saving, setSaving] = useState(false),
     [savingType, setSavingType] = useState(false),
     [generating, setGenerating] = useState(false),
     [saved, setSaved] = useState(""),
     [deleting, setDeleting] = useState(false);
+  useEffect(() => setRequestType(row.service_type || ""), [row.id, row.service_type]);
+  useEffect(() => {
+    if (!draft.trim() && row.draft_message) { setDraft(row.draft_message); setDraftSource(row.draft_source || "glm-auto"); }
+  }, [row.draft_message]);
   const save = async (status) => {
     setSaving(true);
     setSaved("");
@@ -1478,35 +1536,48 @@ function RequestDrawer({ row, onClose }) {
       setSavingType(false);
     }
   };
+  const changeRequestType = async (nextType) => {
+    if (nextType === requestType || savingType) return;
+    const previousType = requestType;
+    setRequestType(nextType);
+    setSavingType(true);
+    setSaved("");
+    try {
+      await updateSubmission(row.id, {
+        service_type: nextType,
+        service_duration: serviceDurationFor(nextType),
+        service_type_source: "manual",
+        service_type_reviewed_at: new Date().toISOString(),
+      });
+      setSaved(`تم تعديل تصنيف الطلب إلى ${serviceTypeLabelValue(nextType)}`);
+    } catch {
+      setRequestType(previousType);
+      setSaved("تعذر تعديل تصنيف الطلب");
+    } finally {
+      setSavingType(false);
+    }
+  };
   const generate = async () => {
     setGenerating(true);
     setSaved("");
     try {
       if (!draftAIConfigured) throw new Error("draft-api-not-configured");
-      const generated = await generateDraftMessage({
-        name: displayName(row),
-        organization: row.organization_name,
-        service: serviceTypeLabel(row),
-        contactMethod: row.preferred_contact_method,
-        request: requestDescription(row),
-        classification: "SUITABLE_CLEAR",
-        notes,
-        bookingUrl: BOOKING_URL,
-      });
-      setDraft(generated.draft);
-      setDraftSource("cloudflare-workers-ai");
+      const input = requestAIInput({ ...row, service_type: requestType, service_type_source: "manual" }, { ...(weeklySettings || { free_mode: true, free_trial_ends_on: "" }), bookingUrl: BOOKING_URL });
+      input.inputHash = requestAIHash(input);
+      const generated = await analyzeRequest(input);
+      setDraft(generated.draft.text);
+      setDraftSource(generated.meta?.provider === "safe-template" ? "safe-template-fallback" : "glm-auto");
+      await updateSubmission(row.id, { ai_review: { schema_version: generated.schemaVersion || AI_REVIEW_VERSION, input_hash: input.inputHash, status: "ready", ...generated.analysis, provider: generated.meta?.provider || "cloudflare", model: generated.meta?.model || "", prompt_version: generated.meta?.promptVersion || "review-v3", generated_at: generated.meta?.generatedAt || new Date().toISOString() }, draft_message: generated.draft.text, draft_source: generated.meta?.provider === "safe-template" ? "safe-template-fallback" : "glm-auto", draft_status: "generated", draft_input_hash: input.inputHash });
       void recordAIUsageEvent({
-        provider: generated.provider,
-        model: generated.model,
-        feature: "whatsapp-draft",
+        provider: generated.meta?.provider,
+        model: generated.meta?.model,
+        feature: "request-analysis",
         request_id: row.id,
         status: "success",
       });
       setSaved("مسودة ذكية جاهزة للمراجعة والتعديل");
     } catch (error) {
-      setDraft(buildKnowledgeDraft(row, "SUITABLE_CLEAR", notes));
-      setDraftSource("local-fallback");
-      setSaved(error.message === "draft-api-not-configured" ? "الخدمة غير مربوطة — تم إنشاء fallback محلي للمراجعة" : "تعذر الاتصال بالذكاء — تم إنشاء fallback محلي للمراجعة");
+      setSaved(error.message === "draft-api-not-configured" ? "خدمة GLM غير مربوطة" : "تعذر تحديث تحليل GLM — احتفظت بالمسودة الحالية");
     } finally {
       setGenerating(false);
     }
@@ -1549,10 +1620,32 @@ function RequestDrawer({ row, onClose }) {
             <StatusBadge row={row} />
             <span>{formatDate(row, true)}</span>
             <span>
-              {customerTypeLabel(row)} · {serviceTypeLabel(row)}
+              {customerTypeLabel(row)} · {serviceRequestLabel(row)}
             </span>
             <span>{row.source || "direct"}</span>
           </div>
+          <section className="request-type-editor" aria-labelledby="request-type-title">
+            <div>
+              <small id="request-type-title">تصنيف الطلب</small>
+              <p>عدّله يدويًا حسب فهمك للطلب، حتى لو كان وصف العميل غير واضح.</p>
+            </div>
+            <div className="request-type-options">
+              {REQUEST_TYPE_OPTIONS.map((option) => (
+                <button
+                  type="button"
+                  key={option.value}
+                  className={requestType === option.value ? "active" : ""}
+                  aria-pressed={requestType === option.value}
+                  disabled={savingType}
+                  onClick={() => changeRequestType(option.value)}
+                >
+                  <b>{option.label}</b>
+                  <span>{option.hint}</span>
+                </button>
+              ))}
+            </div>
+            {savingType && <span className="request-type-saving">جاري حفظ التصنيف…</span>}
+          </section>
           {row.organization_name && (
             <p className="drawer-org">{row.organization_name}</p>
           )}
@@ -1560,23 +1653,22 @@ function RequestDrawer({ row, onClose }) {
             <small>وصف الطلب</small>
             <p>{requestDescription(row)}</p>
           </section>
-          {suggestion && (
+          {row.ai_review?.status === "ready" && (
             <section className="type-suggestion">
               <div>
                 <Lightbulb size={17} />
-                <span>تنبيه ذكي</span>
+                <span>قراءة GLM</span>
               </div>
               <p>
-                حسب الوصف يبدو أن هذا الطلب أقرب إلى <b>{serviceTypeLabelValue(suggestion.serviceType)}</b> وليس{" "}
-                <b>{serviceTypeLabel(row)}</b>. {suggestion.reason}
+                يرى أن الطلب أقرب إلى <b>{serviceTypeLabelValue(row.ai_review.suggested_type)}</b>. {row.ai_review.reason}
               </p>
-              <button type="button" onClick={applyTypeSuggestion} disabled={savingType}>
+              {suggestion && <button type="button" onClick={applyTypeSuggestion} disabled={savingType}>
                 {savingType ? "جاري الاعتماد..." : "اعتماد مقترح التعديل"}
-              </button>
+              </button>}
             </section>
           )}
           <div className="drawer-contact">
-            {row.phone && <a href={buildWhatsAppUrl(row, draft || row.whatsapp_message || `السلام عليكم ${displayName(row)}،\nمعك خالد. وصلني طلبك بخصوص ${requestDescription(row)}.`)} target="_blank" rel="noreferrer"><MessageCircle size={16} /> تواصل عبر WhatsApp</a>}
+            {row.phone && <a href={buildWhatsAppUrl(row, standardContactMessage(row))} target="_blank" rel="noreferrer"><MessageCircle size={16} /> تواصل عبر WhatsApp</a>}
             <a href={`tel:${row.phone}`} dir="ltr">
               <Phone size={16} />
               {row.phone}
@@ -1605,7 +1697,7 @@ function RequestDrawer({ row, onClose }) {
               />
             </label>
             <button className="draft-button" onClick={generate} disabled={generating}>
-              <WandSparkles size={17} /> {generating ? "جاري تحليل الطلب…" : "إنشاء مسودة ذكية"}
+              <WandSparkles size={17} /> {generating ? "جاري تحليل الطلب…" : "إعادة تحليل وإنشاء النص"}
             </button>
             <label>
               <span>المسودة — عدّلها قبل الاعتماد</span>
@@ -1642,17 +1734,5 @@ function RequestDrawer({ row, onClose }) {
       </aside>
     </div>
   );
-}
-function buildKnowledgeDraft(row, classification, notes) {
-  const first =
-    (row.full_name || row.first_name || "").trim().split(" ")[0] || "هلا";
-  if (classification === "NEEDS_CLARIFICATION")
-    return `هلا ${first}،\n\nوصلني طلبك، وأحتاج أفهم المهمة بشكل أدق عشان ما أعطيك كلام عام ما يفيدك.\n\nوش المهمة اللي تكررها أو تستهلك وقتك حاليًا؟ وإذا تقدر، اذكر مثالًا واحدًا للمدخل والنتيجة اللي تحتاجها.\n\nخالد`;
-  if (classification === "OUT_OF_SCOPE")
-    return `هلا ${first}،\n\nراجعت طلبك، والاحتياج المذكور خارج نطاق الخدمات اللي أقدمها حاليًا، لذلك ما ودي أوعدك بحل ما أقدر أنفذه بالجودة المطلوبة.\n\nيعطيك العافية،\nخالد`;
-  if (classification === "HIGH_RISK_HUMAN_REVIEW")
-    return `هلا ${first}،\n\nراجعت طلبك، ويبدو أنه يتضمن جانبًا حساسًا يحتاج نفهم نوع البيانات والقرارات المتأثرة قبل اقتراح أي استخدام للذكاء الاصطناعي.\n\nما راح نعتمد اتجاهًا قبل التأكد من الخصوصية والحدود المناسبة.\n\nخالد`;
-  const need = requestDescription(row);
-  return `هلا ${first}،\n\nراجعت طلبك، وفهمت إن المشكلة الأساسية عندك مرتبطة بـ: ${need}\n\nمبدئيًا، نحتاج نفصل الجزء المتكرر عن الجزء اللي يحتاج قرار بشري، وبعدها نحدد هل الأنسب ذكاء توليدي، أتمتة ثابتة، أو حل أبسط بدون AI.\n\nقبل ما نعتمد أي حل، أحتاج أعرف: وش المدخلات اللي تبدأ منها؟ وشكل النتيجة النهائية اللي تحتاجها؟${notes ? `\n\nملاحظة من مراجعتي: ${notes}` : ""}\n\nهذا النوع قريب من الأشياء اللي أقدر أساعد فيها عمليًا، والتفصيل نبنيه حسب أدواتك وطريقة شغلك بدل حل عام.\n\nخالد`;
 }
 createRoot(document.getElementById("root")).render(<App />);

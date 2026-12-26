@@ -2,11 +2,32 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function isOwner() { return request.auth != null && request.auth.token.email == 'k.alateeq.cis@gmail.com'; }
+    function validSkillsSiteIntake(data) {
+      return data.keys().hasOnly(['intake_format','full_name','phone','service_type','service_kind','request_area','request_priority','request_description','status','submitted_at'])
+        && data.keys().hasAll(['intake_format','full_name','phone','service_type','service_kind','request_area','request_priority','request_description','status','submitted_at'])
+        && data.intake_format == 'skills_site_v1'
+        && data.full_name is string && data.full_name.size() >= 2 && data.full_name.size() <= 120
+        && data.phone is string && data.phone.matches('^\\+?[0-9]{9,15}$')
+        && data.service_type in ['short_session','service']
+        && data.service_kind in ['consultation','skill','website','tool','other']
+        && data.request_area is string && data.request_area.size() > 0 && data.request_area.size() <= 100
+        && ((data.service_kind == 'consultation'
+            && data.service_type == 'short_session'
+            && data.request_area in ['التخصص والمسار','المشاريع والهاكاثونات','الذكاء الاصطناعي والأتمتة','الأدوات الرقمية','شيء ثاني'])
+          || (data.service_kind == 'skill' && data.service_type == 'service' && data.request_area == 'تخصيص مهارة من المكتبة')
+          || (data.service_kind == 'website' && data.service_type == 'service' && data.request_area == 'بناء المواقع والواجهات')
+          || (data.service_kind == 'tool' && data.service_type == 'service' && data.request_area == 'بناء الأدوات وأتمتة الذكاء الاصطناعي')
+          || (data.service_kind == 'other' && data.service_type == 'service' && data.request_area == 'شيء ثاني'))
+        && data.request_priority in ['normal','urgent']
+        && data.request_description is string && data.request_description.size() > 0 && data.request_description.size() <= 5000
+        && data.status == 'new'
+        && data.submitted_at == request.time;
+    }
     match /intake_submissions/{submission} {
       allow read: if isOwner();
       allow update: if isOwner();
       allow delete: if isOwner();
-      allow create: if request.resource.data.keys().hasOnly(['first_name','last_name','full_name','customer_type','service_type','service_duration','organization_name','phone','email','preferred_contact_method','request_description','description_mode','request_priority','ai_need','appointment_availability','appointment_notes','request_type','submitted_at','source','referrer','landing_page','analytics','status'])
+      allow create: if validSkillsSiteIntake(request.resource.data) || (request.resource.data.keys().hasOnly(['first_name','last_name','full_name','customer_type','service_type','service_duration','organization_name','phone','email','preferred_contact_method','request_description','description_mode','request_priority','ai_need','appointment_availability','appointment_notes','request_type','submitted_at','source','referrer','landing_page','analytics','status'])
         && request.resource.data.keys().hasAll(['first_name','last_name','full_name','customer_type','service_type','service_duration','organization_name','phone','email','preferred_contact_method','request_description','description_mode','request_priority','ai_need','request_type','submitted_at','source','referrer','landing_page','analytics','status'])
         && request.resource.data.first_name is string && request.resource.data.first_name.size() >= 2 && request.resource.data.first_name.size() <= 60
         && request.resource.data.last_name is string && request.resource.data.last_name.size() <= 60
@@ -46,7 +67,7 @@ service cloud.firestore {
         && request.resource.data.analytics.session_id.size() >= 20
         && request.resource.data.analytics.session_id.size() <= 80
         && request.resource.data.analytics.source == request.resource.data.source
-        && request.resource.data.status == 'new';
+        && request.resource.data.status == 'new');
     }
     match /analytics_events/{event} {
       allow read: if isOwner();
@@ -71,14 +92,164 @@ service cloud.firestore {
         && request.resource.data.provider.size() <= 80
         && request.resource.data.model is string
         && request.resource.data.model.size() <= 160
-        && request.resource.data.feature in ['whatsapp-draft','draft']
+        && request.resource.data.feature in ['whatsapp-draft','draft','request-analysis']
         && request.resource.data.request_id is string
         && request.resource.data.request_id.size() <= 120
         && request.resource.data.status in ['success','fallback','error']
         && request.resource.data.created_at == request.time;
     }
+    match /content_studio_reviews/{id} {
+      function reviewOwner() {
+        return isOwner() && request.auth.token.email_verified == true;
+      }
+      function reviewRunner() {
+        return request.auth != null
+          && request.auth.uid == 'khaled-content-studio'
+          && request.auth.token.firebase.sign_in_provider == 'custom'
+          && request.auth.token.content_studio_runner == true;
+      }
+      function reviewShape(data) {
+        return data.keys().hasOnly(['batchId','index','decision','hookRating','note','title','reason','hook','plan','evidence','updatedAt','work'])
+          && data.batchId is string && data.batchId.matches('^[a-f0-9-]{36}$')
+          && data.index is int && data.index >= 0 && data.index < 5
+          && id == data.batchId + '-' + string(data.index)
+          && data.decision in ['','worth','reject','direction','approved']
+          && data.hookRating in ['','keep','revise']
+          && data.note is string && data.note.size() <= 350
+          && data.title is string && data.title.size() <= 150
+          && data.reason is string && data.reason.size() <= 380
+          && data.hook is string && data.hook.size() <= 220
+          && data.plan is string && data.plan.size() <= 2600
+          && data.evidence is list && data.evidence.size() <= 6
+          && data.evidence.hasOnly(['video','comment','keyword','trend','caption','verified-hook'])
+          && data.updatedAt == request.time;
+      }
+      function validWork(work) {
+        let script = work.get('script', {});
+        return work is map && work.keys().hasOnly(['pinnedHook','script'])
+          && work.pinnedHook is string && work.pinnedHook.size() > 0 && work.pinnedHook.size() <= 220
+          && (!('script' in work) || (script is map
+            && script.keys().hasOnly(['basedOn','proofSpeech','proofVisual','payoffSpeech','payoffVisual','ready'])
+            && script.basedOn is string && script.basedOn.size() <= 220
+            && script.proofSpeech is string && script.proofSpeech.size() <= 700
+            && script.proofVisual is string && script.proofVisual.size() <= 700
+            && script.payoffSpeech is string && script.payoffSpeech.size() <= 700
+            && script.payoffVisual is string && script.payoffVisual.size() <= 700
+            && script.ready is bool));
+      }
+      allow get: if reviewOwner();
+      allow list: if reviewOwner() || (reviewRunner() && request.query.limit <= 80);
+      allow create: if reviewOwner() && reviewShape(request.resource.data) && !('work' in request.resource.data);
+      allow update: if reviewOwner() && reviewShape(request.resource.data)
+        && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['decision','hookRating','note','updatedAt'])
+          || (request.resource.data.decision == 'approved'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['decision','hookRating','note','hook','plan','updatedAt'])));
+      allow update: if reviewOwner() && resource.data.decision == 'approved'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['work'])
+        && validWork(request.resource.data.work);
+    }
+    match /content_studio/current {
+      function studioOwner() {
+        return isOwner() && request.auth.token.email_verified == true;
+      }
+      function studioRunner() {
+        return request.auth != null
+          && request.auth.uid == 'khaled-content-studio'
+          && request.auth.token.firebase.sign_in_provider == 'custom'
+          && request.auth.token.content_studio_runner == true;
+      }
+      function validRunner() {
+        let runner = request.resource.data.runner;
+        return runner.keys().hasOnly(['status','seenAt'])
+          && runner.status in ['ready','quota','account-unavailable']
+          && runner.seenAt is timestamp
+          && runner.seenAt > request.time - duration.value(300, 's')
+          && runner.seenAt < request.time + duration.value(90, 's');
+      }
+      function canQueue() {
+        let job = request.resource.data.job;
+        return resource.data.runner.status == 'ready'
+          && resource.data.runner.seenAt > request.time - duration.value(300, 's')
+          && job.keys().hasOnly(['id','status','requestedAt','mode'])
+          && (!('mode' in job) || (job.mode == 'hooks' && 'batch' in resource.data))
+          && job.id is string && job.id.matches('^[a-f0-9-]{36}$')
+          && job.status == 'queued' && job.requestedAt == request.time
+          && (!('job' in resource.data) || resource.data.job.status in ['failed','complete']);
+      }
+      function validBatch(id) {
+        let batch = request.resource.data.batch;
+        return batch.keys().hasOnly(['id','createdAt','model','ideas','sources','coverage','costMicro','callIds'])
+          && batch.id == id && batch.createdAt is timestamp && batch.model == 'gpt-6-luna'
+          && batch.ideas is list && batch.ideas.size() == 5
+          && batch.sources is list && batch.sources.size() <= 80
+          && batch.coverage is map && batch.costMicro is int && batch.costMicro >= 0
+          && batch.callIds is list && batch.callIds.size() <= 9;
+      }
+      function validTransition() {
+        let before = resource.data.job;
+        let after = request.resource.data.job;
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return after.keys().hasOnly(['id','status','requestedAt','startedAt','finishedAt','error','mode'])
+          && after.get('mode', 'batch') == before.get('mode', 'batch')
+          && after.id == before.id && after.requestedAt == before.requestedAt
+          && ((before.status == 'queued' && after.status == 'running'
+                && after.startedAt is timestamp && changed.hasOnly(['job']))
+            || (before.status in ['queued','running'] && after.status == 'failed'
+                && after.finishedAt is timestamp && after.error in ['quota','account-unavailable','data-unavailable','provider-credit','worker-lost','generation-failed']
+                && !changed.hasAny(['batch']))
+            || (before.status == 'running' && after.status == 'complete'
+                && after.finishedAt is timestamp && changed.hasAll(['batch'])
+                && ((after.get('mode', 'batch') == 'batch' && validBatch(after.id))
+                  || (after.get('mode', 'batch') == 'hooks' && validBatch(resource.data.batch.id)
+                    && request.resource.data.batch.diff(resource.data.batch).affectedKeys().hasOnly(['ideas','sources'])))));
+      }
+      function runnerUpdate() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['job','runner','batch'])
+          && (!changed.hasAny(['runner']) || validRunner())
+          && (changed.hasOnly(['runner']) || (changed.hasAll(['job']) && validTransition()));
+      }
+      allow get: if studioOwner() || studioRunner();
+      allow create: if studioRunner() && request.resource.data.keys().hasOnly(['runner']) && validRunner();
+      allow update: if (studioOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['job']) && canQueue())
+        || (studioRunner() && runnerUpdate());
+    }
     match /live_sessions/{session} {
       allow read, write: if isOwner();
+    }
+    match /weekly_help_plans/{week} {
+      allow read: if isOwner();
+      allow delete: if false;
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['week_start','week_end','capacity','selections','created_at','updated_at'])
+        && request.resource.data.week_start is string
+        && request.resource.data.week_start.size() == 10
+        && request.resource.data.week_end is string
+        && request.resource.data.week_end.size() == 10
+        && request.resource.data.capacity is map
+        && request.resource.data.capacity.keys().hasOnly(['short_session','deep_session','service'])
+        && request.resource.data.capacity.short_session is int
+        && request.resource.data.capacity.short_session >= 0
+        && request.resource.data.capacity.short_session <= 5
+        && request.resource.data.capacity.deep_session is int
+        && request.resource.data.capacity.deep_session >= 0
+        && request.resource.data.capacity.deep_session <= 3
+        && request.resource.data.capacity['service'] is int
+        && request.resource.data.capacity['service'] >= 0
+        && request.resource.data.capacity['service'] <= 2
+        && request.resource.data.selections is list
+        && request.resource.data.selections.size() <= 10;
+    }
+    match /admin_settings/weekly_help {
+      allow read: if isOwner();
+      allow delete: if false;
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['free_mode','free_trial_started_on','free_trial_ends_on','created_at','updated_at'])
+        && request.resource.data.free_mode is bool
+        && request.resource.data.free_trial_started_on is string
+        && request.resource.data.free_trial_started_on.size() == 10
+        && request.resource.data.free_trial_ends_on is string
+        && request.resource.data.free_trial_ends_on.size() == 10;
     }
   }
 }

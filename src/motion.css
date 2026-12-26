@@ -3,3 +3,43 @@
 @keyframes sentenceIn{to{opacity:1;filter:blur(0);transform:none}}@keyframes introPiece{to{opacity:1}}@keyframes fadeIn{to{opacity:1}}@keyframes auraBreathe{0%{opacity:0;transform:scale(.7)}40%{opacity:1}100%{opacity:.45;transform:scale(1.08)}}@keyframes introExit{to{opacity:0;visibility:hidden;transform:scale(1.025);filter:blur(8px)}}@keyframes contentRise{from{opacity:0;transform:translateY(9px);filter:blur(3px)}to{opacity:1;transform:none;filter:none}}@keyframes selectedLift{50%{transform:translateY(-3px) scale(1.012)}}@keyframes iconNod{40%{transform:rotate(-5deg) scale(1.08)}}@keyframes progressSheen{from{transform:translateX(280%)}to{transform:translateX(-150%)}}@keyframes typingHue{0%{filter:blur(34px) hue-rotate(0)}50%{filter:blur(38px) hue-rotate(10deg)}100%{filter:blur(34px) hue-rotate(0)}}
 @media(max-width:600px){.intro-v2 h1{gap:11px}.intro-v2 .intro-question{font-size:.74em}.intro-v2 h1 strong{font-size:.95em}.intro-v2>p{font-size:12px}.ambient-glow{width:90vw;height:90vw;right:-42vw}}
 @media(prefers-reduced-motion:reduce){.intro-v2{animation-duration:.01ms!important;animation-delay:0ms!important}.intro-v2 .intro-question,.intro-v2 h1 strong,.intro-v2>p,.intro-v2 .orbit,.intro-v2 .intro-line,.intro-skip{opacity:1!important;filter:none!important;transform:none!important}.ambient-glow{display:none}}
+
+/* Admin-only motion polish: the public intake flow keeps its original motion. */
+.admin-shell,.admin-login{--admin-motion-ease:cubic-bezier(.22,1,.36,1);--admin-motion-fast:.2s;--admin-motion-base:.42s;}
+.admin-shell .admin-header{animation:adminDropIn .55s var(--admin-motion-ease) both;}
+.admin-shell .stats-board,.admin-shell .weekly-support,.admin-shell .requests,.admin-shell .analytics-heading,.admin-shell .analytics-filters,.admin-shell .analytics-kpis,.admin-shell .analytics-grid,.admin-shell .live-card,.admin-shell .live-preview{animation:adminRiseIn .55s var(--admin-motion-ease) both;}
+.admin-shell .stats-board{animation-delay:.06s}.admin-shell .weekly-support{animation-delay:.12s}.admin-shell .requests{animation-delay:.18s}.admin-shell .analytics-heading{animation-delay:.05s}.admin-shell .analytics-filters{animation-delay:.1s}.admin-shell .analytics-kpis{animation-delay:.15s}.admin-shell .analytics-grid{animation-delay:.2s}
+.admin-shell .stat-card,.admin-shell .weekly-candidate,.admin-shell .analytics-kpis article,.admin-shell .type-suggestion-card,.admin-shell .request-mobile-card,.admin-shell .live-preview-item{animation:adminCardIn .45s var(--admin-motion-ease) both;}
+.admin-shell .stat-card:nth-child(2),.admin-shell .analytics-kpis article:nth-child(2),.admin-shell .type-suggestion-card:nth-child(2),.admin-shell .request-mobile-card:nth-child(2),.admin-shell .live-preview-item:nth-child(2){animation-delay:.06s}
+.admin-shell .stat-card:nth-child(3),.admin-shell .analytics-kpis article:nth-child(3),.admin-shell .type-suggestion-card:nth-child(3),.admin-shell .request-mobile-card:nth-child(3),.admin-shell .live-preview-item:nth-child(3){animation-delay:.12s}
+.admin-shell .stat-card:nth-child(4),.admin-shell .analytics-kpis article:nth-child(4),.admin-shell .type-suggestion-card:nth-child(4),.admin-shell .request-mobile-card:nth-child(4),.admin-shell .live-preview-item:nth-child(4){animation-delay:.18s}
+.admin-shell .overview-card,.admin-shell .stat-card,.admin-shell .analytics-card,.admin-shell .analytics-kpis article,.admin-shell .requests,.admin-shell .type-suggestion-card{transition:transform .28s var(--admin-motion-ease),box-shadow .28s ease,border-color .28s ease;}
+.admin-shell .overview-card:hover,.admin-shell .stat-card:hover,.admin-shell .analytics-card:hover,.admin-shell .analytics-kpis article:hover,.admin-shell .type-suggestion-card:hover{transform:translateY(-3px);box-shadow:0 15px 34px rgba(22,35,30,.09);}
+.admin-shell .admin-nav a,.admin-shell .admin-user button,.admin-shell .status-filter-tabs button,.admin-shell .row-open,.admin-shell .draft-button,.admin-shell .review-actions button,.admin-shell .delete-request,.admin-shell .timeline-range-toggle{transition:transform var(--admin-motion-fast) var(--admin-motion-ease),background-color var(--admin-motion-fast) ease,border-color var(--admin-motion-fast) ease,box-shadow var(--admin-motion-fast) ease,color var(--admin-motion-fast) ease;}
+.admin-shell .admin-nav a:hover,.admin-shell .status-filter-tabs button:hover,.admin-shell .row-open:hover{transform:translateY(-2px);}
+.admin-shell .admin-user button:hover,.admin-shell .draft-button:hover,.admin-shell .review-actions button:hover,.admin-shell .timeline-range-toggle:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(22,35,30,.1);}
+.admin-shell .admin-user button:active,.admin-shell .draft-button:active,.admin-shell .review-actions button:active,.admin-shell .delete-request:active,.admin-shell .timeline-range-toggle:active{transform:scale(.97);}
+.admin-shell .search,.admin-shell .filter-control,.admin-shell .analytics-filters select,.admin-shell .review-panel select,.admin-shell .review-panel textarea{transition:border-color var(--admin-motion-fast) ease,box-shadow var(--admin-motion-fast) ease,background-color var(--admin-motion-fast) ease;}
+.admin-shell .search:focus-within,.admin-shell .filter-control:focus-within,.admin-shell .analytics-filters select:focus,.admin-shell .review-panel select:focus,.admin-shell .review-panel textarea:focus{box-shadow:0 0 0 4px #146c5114,0 8px 20px rgba(22,35,30,.06);}
+.admin-shell .donut{animation:adminDonutIn .75s var(--admin-motion-ease) both;}
+.admin-shell .stat-icon{animation:adminIconIn .55s var(--admin-motion-ease) both;}
+.admin-shell .visits-line,.admin-shell .leads-line{stroke-dasharray:1200;stroke-dashoffset:1200;animation:adminChartDraw 1.1s .25s ease-out forwards;}
+.admin-shell .leads-line{animation-delay:.38s;}
+.admin-shell .drawer-layer{animation:adminFadeIn .25s ease-out both;}
+.admin-shell .request-drawer{animation:adminDrawerIn .38s var(--admin-motion-ease) both;}
+.admin-shell .request-drawer .need-box,.admin-shell .request-drawer .type-suggestion,.admin-shell .request-drawer .drawer-contact,.admin-shell .request-drawer .review-panel{animation:adminRiseIn .42s var(--admin-motion-ease) both;}
+.admin-shell .request-drawer .type-suggestion{animation-delay:.06s}.admin-shell .request-drawer .drawer-contact{animation-delay:.12s}.admin-shell .request-drawer .review-panel{animation-delay:.18s}
+.admin-login .admin-login-card{animation:adminLoginIn .65s var(--admin-motion-ease) both;}
+@keyframes adminDropIn{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:none}}
+@keyframes adminRiseIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes adminCardIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes adminFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes adminDrawerIn{from{opacity:.35;transform:translateX(-30px)}to{opacity:1;transform:none}}
+@keyframes adminLoginIn{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes adminDonutIn{from{opacity:0;transform:scale(.86) rotate(-12deg)}to{opacity:1;transform:none}}
+@keyframes adminIconIn{from{opacity:0;transform:scale(.72) rotate(-8deg)}to{opacity:1;transform:none}}
+@keyframes adminChartDraw{to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){
+  .admin-shell *,.admin-login *{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important;}
+  .admin-shell .overview-card:hover,.admin-shell .stat-card:hover,.admin-shell .analytics-card:hover,.admin-shell .analytics-kpis article:hover,.admin-shell .type-suggestion-card:hover,.admin-shell .admin-nav a:hover,.admin-shell .status-filter-tabs button:hover,.admin-shell .row-open:hover,.admin-shell .admin-user button:hover,.admin-shell .draft-button:hover,.admin-shell .review-actions button:hover,.admin-shell .timeline-range-toggle:hover{transform:none!important;}
+}

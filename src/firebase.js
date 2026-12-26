@@ -19,8 +19,10 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from "firebase/firestore";
 import { getAnalytics, isSupported, logEvent } from "firebase/analytics";
+import { feedbackLabels, filmingPlan, studioRunnerAvailable } from "./contentStudio";
 import { buildIntakePayload } from "./intakeSubmission";
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -137,6 +139,63 @@ export function subscribeSubmissions(next, error) {
     error,
   );
 }
+export function subscribeWeeklyPlans(next, error) {
+  if (!db) return () => {};
+  return onSnapshot(
+    collection(db, "weekly_help_plans"),
+    (snap) => next(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    error,
+  );
+}
+export function subscribeWeeklyHelpSettings(next, error) {
+  if (!db) return () => {};
+  return onSnapshot(
+    doc(db, "admin_settings", "weekly_help"),
+    (snap) => next(snap.exists() ? snap.data() : null),
+    error,
+  );
+}
+export function ensureWeeklyHelpSettings(defaults) {
+  if (!db) throw new Error("Firebase غير مهيأ");
+  const reference = doc(db, "admin_settings", "weekly_help");
+  return runTransaction(db, async (transaction) => {
+    const current = await transaction.get(reference);
+    if (!current.exists()) transaction.set(reference, { ...defaults, created_at: serverTimestamp(), updated_at: serverTimestamp() });
+  });
+}
+export function saveWeeklyHelpSettings(changes) {
+  if (!db) throw new Error("Firebase غير مهيأ");
+  return setDoc(doc(db, "admin_settings", "weekly_help"), { ...changes, updated_at: serverTimestamp() }, { merge: true });
+}
+export function saveWeeklyPlan(weekKey, changes) {
+  if (!db) throw new Error("Firebase غير مهيأ");
+  const reference = doc(db, "weekly_help_plans", weekKey);
+  return runTransaction(db, async (transaction) => {
+    const current = await transaction.get(reference);
+    const base = current.exists() ? {} : {
+      week_start: changes.week_start,
+      week_end: changes.week_end,
+      capacity: { short_session: 2, deep_session: 1, service: 0 },
+      selections: [],
+      created_at: serverTimestamp(),
+    };
+    transaction.set(reference, { ...base, ...changes, updated_at: serverTimestamp() }, { merge: true });
+  });
+}
+export function saveWeeklySelections(weekKey, range, selections) {
+  if (!db) throw new Error("Firebase غير مهيأ");
+  const reference = doc(db, "weekly_help_plans", weekKey);
+  return runTransaction(db, async (transaction) => {
+    const current = await transaction.get(reference);
+    const base = current.exists() ? {} : {
+      week_start: range.start,
+      week_end: range.end,
+      capacity: { short_session: 2, deep_session: 1, service: 0 },
+      created_at: serverTimestamp(),
+    };
+    transaction.set(reference, { ...base, selections, updated_at: serverTimestamp() }, { merge: true });
+  });
+}
 export function subscribeAnalyticsEvents(next, error) {
   const q = query(
     collection(db, "analytics_events"),
@@ -196,4 +255,78 @@ export function saveLiveSession(session) {
     if (existing.exists()) throw new Error("live-session-duplicate");
     transaction.set(reference, { ...session, updated_at: serverTimestamp() });
   });
+}
+
+export function subscribeContentStudio(next, error) {
+  if (!db) {
+    error(new Error("firebase-not-configured"));
+    return () => {};
+  }
+  return onSnapshot(doc(db, "content_studio", "current"), (snapshot) => next(snapshot.data() ?? {}), error);
+}
+
+export async function requestContentStudioBatch(mode) {
+  if (!db) throw new Error("firebase-not-configured");
+  const ref = doc(db, "content_studio", "current");
+  const id = crypto.randomUUID();
+  return runTransaction(db, async (transaction) => {
+    const current = (await transaction.get(ref)).data();
+    if (["queued", "running"].includes(current?.job?.status)) return current.job.id;
+    if (!studioRunnerAvailable(current?.runner)) throw new Error("content-studio-not-ready");
+    if (mode === "hooks" && !current?.batch) throw new Error("content-studio-not-ready");
+    transaction.set(ref, { job: { id, status: "queued", requestedAt: serverTimestamp(), ...(mode === "hooks" && { mode }) } }, { mergeFields: ["job"] });
+    return id;
+  });
+}
+
+
+export function subscribeStudioReviews(field, value, next, error) {
+  if (!db) {
+    error(new Error("firebase-not-configured"));
+    return () => {};
+  }
+  const ref = query(collection(db, "content_studio_reviews"), where(field, "==", value));
+  return onSnapshot(ref, (snapshot) => {
+    next(snapshot.docs.map((row) => ({ ...row.data(), id: row.id }))
+      .sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0)));
+  }, error);
+}
+
+export function saveStudioReview({ batchId, index, idea, example, evidence }, decision, hookRating, note) {
+  if (decision && !Object.hasOwn(feedbackLabels, decision)) throw new Error("invalid-studio-review");
+  const ref = doc(db, "content_studio_reviews", `${batchId}-${index}`);
+  const review = { decision, hookRating, note: note.trim(), updatedAt: serverTimestamp() };
+  const plan = { hook: idea.hooks[0], plan: filmingPlan(idea, example) };
+  return runTransaction(db, async (transaction) => {
+    if ((await transaction.get(ref)).exists()) {
+      transaction.update(ref, { ...review, ...(decision === "approved" && plan) });
+    } else {
+      transaction.set(ref, { batchId, index, title: idea.title, reason: idea.reason, evidence, ...review, ...plan });
+    }
+  });
+}
+
+export function updateStudioReview(id, decision, hookRating, note) {
+  return updateDoc(doc(db, "content_studio_reviews", id), { decision, hookRating, note: note.trim(), updatedAt: serverTimestamp() });
+}
+
+export function saveStudioWork(id, work, expected) {
+  const ref = doc(db, "content_studio_reviews", id);
+  return runTransaction(db, async (transaction) => {
+    const review = (await transaction.get(ref)).data();
+    if (review?.decision !== "approved") throw new Error("studio-not-approved");
+    const current = review.work ?? {};
+    if (Object.keys(work).some((key) => !sameStudioWorkValue(current[key], expected[key]))
+      || (work.script && current.pinnedHook !== work.script.basedOn)) {
+      throw new Error("studio-work-conflict");
+    }
+    transaction.update(ref, { work: { ...current, ...work } });
+  });
+}
+
+function sameStudioWorkValue(current, expected) {
+  if (current == null || expected == null) return current == null && expected == null;
+  if (typeof current !== "object" || typeof expected !== "object") return current === expected;
+  return Object.keys(current).length === Object.keys(expected).length
+    && Object.keys(current).every((key) => current[key] === expected[key]);
 }
