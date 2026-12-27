@@ -883,6 +883,112 @@ html[data-admin-motion="calm"] *::after {
 }
 .ws-btn-danger:hover { border-color: var(--admin-danger); }
 
+.ws-btn-archive {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--admin-border-strong);
+  background: var(--admin-tint);
+  color: var(--admin-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+.ws-btn-archive:hover {
+  border-color: var(--admin-warn);
+  background: var(--admin-warn-soft);
+  color: var(--admin-warn);
+  transform: translateY(-1px);
+}
+
+.ws-archive-wrap {
+  display: grid;
+}
+
+.ws-archive-box {
+  display: grid;
+  gap: 11px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--admin-warn-border);
+  background: var(--admin-tint);
+}
+
+.ws-archive-box-head b {
+  display: block;
+  font-size: 13px;
+}
+
+.ws-archive-box-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--admin-muted);
+}
+
+.ws-archive-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ws-archive-field {
+  display: grid;
+  gap: 6px;
+}
+
+.ws-archive-field span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--admin-muted);
+}
+
+.ws-archive-field input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--admin-border);
+  background: var(--admin-card);
+  color: var(--admin-text);
+  font-size: 13px;
+  outline: none;
+}
+
+.ws-archive-field input:focus {
+  border-color: var(--admin-purple);
+  box-shadow: var(--admin-shadow-focus);
+}
+
+.ws-archive-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 15px;
+  border: 1px solid var(--admin-border-strong);
+  background: var(--admin-tint);
+}
+
+.ws-archive-banner b {
+  display: block;
+  font-size: 13px;
+}
+
+.ws-archive-banner small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--admin-muted);
+}
+
 .ws-need-card {
   padding: 16px;
   border-radius: 16px;

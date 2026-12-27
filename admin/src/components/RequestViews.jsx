@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
+  Archive,
+  ArchiveRestore,
   ChevronLeft,
   Copy,
   Lightbulb,
@@ -7,16 +9,18 @@ import {
   MessageCircle,
   Phone,
   Save,
-  Trash2,
   WandSparkles,
   X,
 } from "lucide-react";
-import { deleteSubmission, recordAIUsageEvent, updateSubmission } from "../firebase";
+import { recordAIUsageEvent, updateSubmission } from "../firebase";
 import { analyzeRequest, draftAIConfigured } from "../draftAI";
 import { AI_REVIEW_VERSION, aiTypeSuggestion, requestAIHash, requestAIInput } from "../requestAI";
 import { REQUEST_TYPE_OPTIONS, serviceDurationFor } from "../requestClassification";
 import { formatHonorificName, optionalSourceLabel } from "../adminPreferences";
 import {
+  ARCHIVE_REASON_PRESETS,
+  buildArchivePayload,
+  buildRestorePayload,
   buildWhatsAppUrl,
   customerTypeLabel,
   displayName,
@@ -32,6 +36,108 @@ import {
   standardContactMessage,
   stateLabels,
 } from "../requestHelpers";
+
+function ArchiveControl({ row, onToast, onDone }) {
+  const isArchived = requestState(row) === "archived";
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState(row.archive_reason || "");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setOpen(false);
+    setReason(row.archive_reason || "");
+  }, [row.id, row.archive_reason]);
+
+  const confirmArchive = async () => {
+    setBusy(true);
+    try {
+      await updateSubmission(row.id, buildArchivePayload(reason));
+      setOpen(false);
+      onToast?.("تمت أرشفة الطلب");
+      onDone?.("archived");
+    } catch {
+      onToast?.("تعذر أرشفة الطلب");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restore = async () => {
+    setBusy(true);
+    try {
+      await updateSubmission(row.id, buildRestorePayload());
+      onToast?.("تمت استعادة الطلب للنشطة ✓");
+      onDone?.("restored");
+    } catch {
+      onToast?.("تعذر استعادة الطلب");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (isArchived) {
+    return (
+      <section className="ws-archive-banner ws-panel-swap" aria-label="حالة الأرشفة">
+        <div>
+          <b>هذا الطلب مؤرشف</b>
+          <small>{row.archive_reason ? `سبب الأرشفة: ${row.archive_reason}` : "مؤرشف بدون سبب محدد"}</small>
+        </div>
+        <button type="button" className="ws-btn-soft" onClick={restore} disabled={busy}>
+          <ArchiveRestore size={15} /> {busy ? "جاري الاستعادة…" : "استعادة للنشطة"}
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <section className="ws-archive-wrap" aria-label="أرشفة الطلب">
+      {!open ? (
+        <button type="button" className="ws-btn-archive" onClick={() => setOpen(true)}>
+          <Archive size={15} /> أرشفة الطلب
+        </button>
+      ) : (
+        <div className="ws-archive-box ws-panel-swap">
+          <div className="ws-archive-box-head">
+            <b>أرشفة طلب {formatHonorificName(displayName(row))}</b>
+            <small>لن يُحذف الطلب، ويمكنك استعادته لاحقًا من تبويب «مؤرشف».</small>
+          </div>
+          <div className="ws-archive-presets" role="group" aria-label="أسباب أرشفة سريعة">
+            {ARCHIVE_REASON_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className="ws-col-chip"
+                aria-pressed={reason.trim() === preset}
+                onClick={() => setReason((prev) => (prev.trim() === preset ? "" : preset))}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <label className="ws-archive-field">
+            <span>سبب الأرشفة (اختياري)</span>
+            <input
+              type="text"
+              maxLength={300}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="اكتب السبب إذا حاب، أو اتركه فارغًا…"
+              disabled={busy}
+            />
+          </label>
+          <div className="ws-actions-row">
+            <button type="button" className="ws-btn-primary" onClick={confirmArchive} disabled={busy}>
+              <Archive size={14} /> {busy ? "جاري الأرشفة…" : "تأكيد الأرشفة"}
+            </button>
+            <button type="button" className="ws-btn-soft" onClick={() => setOpen(false)} disabled={busy}>
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function LayoutGridIcon() {
   return (
@@ -99,11 +205,10 @@ export function FocusQueueCard({ row, selected, urgent, onSelect }) {
   );
 }
 
-export function FocusDetailCanvas({ row, onStatusChange, onCopy, onToast, onDeleted }) {
+export function FocusDetailCanvas({ row, onStatusChange, onCopy, onToast, onArchived }) {
   const [notes, setNotes] = useState(row.khaled_notes || "");
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const contactMessage = standardContactMessage(row);
   const contactUrl = buildWhatsAppUrl(row, contactMessage);
   const st = requestState(row);
@@ -158,18 +263,6 @@ export function FocusDetailCanvas({ row, onStatusChange, onCopy, onToast, onDele
     }
   };
 
-  const remove = async () => {
-    if (!window.confirm(`حذف طلب ${formatHonorificName(displayName(row))} نهائيًا؟`)) return;
-    setDeleting(true);
-    try {
-      await deleteSubmission(row.id);
-      onDeleted?.();
-    } catch {
-      onToast?.("تعذر حذف الطلب");
-      setDeleting(false);
-    }
-  };
-
   return (
     <article className="ws-focus-canvas ws-panel-swap">
       <div className="ws-canvas-head">
@@ -184,13 +277,10 @@ export function FocusDetailCanvas({ row, onStatusChange, onCopy, onToast, onDele
             {row.phone && <span dir="ltr">{row.phone}</span>}
           </div>
         </div>
-        <button type="button" className="ws-btn-danger" onClick={remove} disabled={deleting}>
-          <Trash2 size={14} /> {deleting ? "جاري الحذف" : "حذف"}
-        </button>
       </div>
 
       <div className="ws-stage-bar" role="group" aria-label="تحديث مرحلة الطلب">
-        {requestStates.map((state) => (
+        {requestStates.filter((s) => s !== "archived").map((state) => (
           <button
             key={state}
             type="button"
@@ -267,6 +357,14 @@ export function FocusDetailCanvas({ row, onStatusChange, onCopy, onToast, onDele
           </button>
         </div>
       </div>
+
+      <ArchiveControl
+        row={row}
+        onToast={onToast}
+        onDone={(action) => {
+          if (action === "archived") onArchived?.();
+        }}
+      />
     </article>
   );
 }
@@ -494,7 +592,6 @@ export function RequestDrawer({ row, onClose, onStatusChange, onCopy, onToast })
   const [savingType, setSavingType] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [saved, setSaved] = useState("");
-  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => setRequestType(row.service_type || ""), [row.id, row.service_type]);
 
@@ -585,18 +682,6 @@ export function RequestDrawer({ row, onClose, onStatusChange, onCopy, onToast })
       setSaved(error.message === "draft-api-not-configured" ? "خدمة التحليل غير مربوطة" : "تعذر تحديث التحليل. رسالة واتساب ما تغيّرت.");
     } finally {
       setGenerating(false);
-    }
-  };
-
-  const remove = async () => {
-    if (!window.confirm(`حذف طلب ${formatHonorificName(displayName(row))} نهائيًا؟`)) return;
-    setDeleting(true);
-    try {
-      await deleteSubmission(row.id);
-      onClose();
-    } catch {
-      setSaved("تعذر حذف الطلب");
-      setDeleting(false);
     }
   };
 
@@ -711,10 +796,13 @@ export function RequestDrawer({ row, onClose, onStatusChange, onCopy, onToast })
             </div>
             {saved && <small className="save-state" role="status">{saved}</small>}
           </section>
-          <button className="delete-request" onClick={remove} disabled={deleting}>
-            <Trash2 size={16} />
-            {deleting ? "جاري الحذف" : "حذف الطلب"}
-          </button>
+          <ArchiveControl
+            row={row}
+            onToast={onToast}
+            onDone={(action) => {
+              if (action === "archived") onClose();
+            }}
+          />
         </div>
       </aside>
     </div>
