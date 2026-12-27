@@ -1,0 +1,93 @@
+name: Deploy PR Firebase Hosting preview
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: khaled-ai-intake-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  build:
+    # Restrict preview builds to branches inside this repository (never external forks).
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Configure production web clients
+        env:
+          ADMIN_WEB_CONFIG: ${{ vars.ADMIN_WEB_CONFIG }}
+          CUSTOMER_WEB_CONFIG: ${{ vars.CUSTOMER_WEB_CONFIG }}
+        run: node scripts/configure-ci-build.mjs
+      - name: Install, audit, test, and build both apps
+        run: |
+          for app in customer admin; do
+            npm ci --prefix "$app" --no-audit
+            npm audit --prefix "$app" --audit-level=high
+          done
+          npm test
+          npm run build
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: hosting-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: dist-hosting/
+          if-no-files-found: error
+          retention-days: 1
+
+  preview:
+    needs: build
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: hosting-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: dist-hosting/
+      - name: Install pinned Firebase CLI
+        run: npm install --global firebase-tools@15.28.1 --no-audit
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          project_id: khaled-ai-intake
+          workload_identity_provider: ${{ vars.GCP_WIF_PREVIEW_PROVIDER || 'projects/686379543508/locations/global/workloadIdentityPools/github-hosting/providers/github-pr-preview' }}
+          service_account: github-hosting@khaled-ai-intake.iam.gserviceaccount.com
+      - name: Deploy Hosting preview channel (expires in 7 days)
+        id: deploy
+        run: |
+          out=$(firebase hosting:channel:deploy "pr-${{ github.event.pull_request.number }}" \
+            --project khaled-ai-intake \
+            --expires 7d \
+            --non-interactive \
+            --json)
+          url=$(node -e 'const d = JSON.parse(process.argv[1]); const r = d.result || {}; const first = Object.values(r)[0]; console.log(first?.url || "");' "$out")
+          test -n "$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Comment preview links on PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body "### معاينة PR #${{ github.event.pull_request.number }} جاهزة (صالح 7 أيام)
+          - **لوحة الإدارة:** ${PREVIEW_URL}/admin
+          - **واجهة العميل:** ${PREVIEW_URL}/
+
+          *(تعمل على رابط معاينة مؤقت مستقل عن الإنتاج؛ سجّل دخولك بحسابك لمعاينة بياناتك الحقيقية قبل الدمج.)*"
