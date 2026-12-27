@@ -137,8 +137,17 @@ function validateAnalysis(value, input) {
   return { analysis, draft };
 }
 
+const EXISTING_TITLE_PREFIX = /^(أ\s*\.|أ\s*\/|أستاذة?|د\s*\.|دكتورة?|م\s*\.|مهندسة?)\s+/;
+
+function formatSalutation(rawName) {
+  const clean = String(rawName || "").trim().replace(/\s+/g, " ");
+  if (!clean) return "أ.";
+  if (EXISTING_TITLE_PREFIX.test(clean)) return clean;
+  return `أ. ${clean}`;
+}
+
 function neutralDraft(input) {
-  return `السلام عليكم ${input.name || "هلا"}، يعطيك العافية.\n\nاطلعت على طلبك، وأحتاج أفهم احتياجك بشكل أوضح حتى أعطيك ردًا مناسبًا. وش النتيجة الأساسية اللي ودك توصل لها؟`;
+  return `السلام عليكم ${formatSalutation(input.name)}، يعطيك العافية.\n\nاطلعت على طلبك، وأحتاج أفهم احتياجك بشكل أوضح حتى أعطيك ردًا مناسبًا. وش النتيجة الأساسية اللي ودك توصل لها؟`;
 }
 
 function safeUnclearResult(input) {
@@ -164,7 +173,7 @@ function freeConsultationActive(input) {
 }
 
 function composeContactDraft(input, effectiveType) {
-  const name = input.name || "هلا";
+  const name = formatSalutation(input.name);
   if (effectiveType === "unclear") return neutralDraft(input);
   if (effectiveType === "service") {
     return `السلام عليكم ${name}، يعطيك العافية.\n\nاطلعت على طلبك، وفهمت أنك تحتاج مساعدة في خدمة أو مشروع.\n\nنبدأ بتواصل قصير عشان أفهم النطاق والمتطلبات بشكل أوضح، وبعدها أحدد لك إمكانية التنفيذ والخطوة المناسبة.\n\nإذا مناسب لك، رد علي هنا ونرتب التواصل.`;
@@ -176,7 +185,7 @@ function composeContactDraft(input, effectiveType) {
 }
 
 function fallbackDraft(input) {
-  const name = input.name || "هلا";
+  const name = formatSalutation(input.name);
   const service = input.service && input.service !== "غير مذكور" ? input.service : "الاحتياج اللي ذكرته";
   return `السلام عليكم ${name}، يعطيك العافية.\n\nاطلعت على طلبك، وفهمت أنك تحتاج مساعدة عملية في ${service}، ونحدد لك الاتجاه المناسب بدل التشتت بين خيارات كثيرة.\n\nفي الجلسة الأولى نفهم وضعك وهدفك، وبعدها نطلع بخطوة واضحة تناسبك. الجلسة الأولى مجانية.\n\nاحجز الوقت المناسب لك من هنا:`;
 }
