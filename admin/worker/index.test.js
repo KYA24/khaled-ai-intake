@@ -18,10 +18,15 @@ describe("GLM structured request review", () => {
   it("keeps the approved Khaled style for consultation messages", () => {
     const draft = composeContactDraft({ name: "خالد الخميس", bookingUrl: "https://example.test/book", freeConsultation: { enabled: true, endsOn: "2099-12-31" } }, "deep_session", "مساعدة في تحديد المسار التقني المناسب");
     expect(draft.split("\n\n")).toHaveLength(4);
-    expect(draft).toContain("السلام عليكم خالد الخميس، يعطيك العافية.");
+    expect(draft).toContain("السلام عليكم أ. خالد الخميس، يعطيك العافية.");
     expect(draft).toContain("اطلعت على طلبك، وفهمت أنك تحتاج مساعدة عملية في جلسة معمقة");
     expect(draft).toContain("الجلسة الأولى مجانية.");
     expect(draft.endsWith("https://example.test/book")).toBe(true);
+  });
+
+  it("does not duplicate an existing أ. or academic title in worker drafts", () => {
+    expect(composeContactDraft({ name: "أ. احمد" }, "service")).toContain("السلام عليكم أ. احمد، يعطيك العافية.");
+    expect(composeContactDraft({ name: "د. سارة" }, "unclear")).toContain("السلام عليكم د. سارة، يعطيك العافية.");
   });
 
   it("does not leak invented plans or customer-service phrasing", () => {
@@ -46,6 +51,7 @@ describe("GLM structured request review", () => {
 
   it("uses a separate service message without booking or promises", () => {
     const draft = composeContactDraft({ name: "مشعل", bookingUrl: "https://example.test/book", freeConsultation: { enabled: true, endsOn: "2099-12-31" } }, "service", "تنفيذ منصة تفاعلية للمدرسة");
+    expect(draft).toContain("السلام عليكم أ. مشعل، يعطيك العافية.");
     expect(draft).toContain("تحتاج مساعدة في خدمة أو مشروع");
     expect(draft).not.toContain("منصة تفاعلية");
     expect(draft).toContain("أفهم النطاق والمتطلبات");
