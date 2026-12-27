@@ -4,6 +4,8 @@
   "scripts": {
     "test": "npm --prefix admin test",
     "build": "node scripts/build-hosting.mjs",
-    "deploy:hosting": "node scripts/deploy-hosting.mjs"
+    "deploy:hosting": "node scripts/deploy-hosting.mjs",
+    "qa:build": "node scripts/qa/build-qa-hosting.mjs",
+    "qa:seed": "node scripts/qa/seed-qa-emulator.mjs"
   }
 }
