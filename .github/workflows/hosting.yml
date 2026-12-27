@@ -1,0 +1,74 @@
+name: Deploy unified Firebase Hosting
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: khaled-ai-intake-live
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Configure production web clients
+        env:
+          ADMIN_WEB_CONFIG: ${{ vars.ADMIN_WEB_CONFIG }}
+          CUSTOMER_WEB_CONFIG: ${{ vars.CUSTOMER_WEB_CONFIG }}
+        run: node scripts/configure-ci-build.mjs
+      - name: Install, audit and test both apps
+        run: |
+          for app in customer admin; do
+            npm ci --prefix "$app" --no-audit
+            npm audit --prefix "$app" --audit-level=high
+          done
+          npm test
+          npm run build
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: hosting-${{ github.sha }}
+          path: dist-hosting/
+          if-no-files-found: error
+          retention-days: 3
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: hosting-${{ github.sha }}
+          path: dist-hosting/
+      - name: Install pinned Firebase CLI
+        run: npm install --global firebase-tools@15.28.1 --no-audit
+      - name: Reject releases superseded on main
+        run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          project_id: khaled-ai-intake
+          workload_identity_provider: projects/686379543508/locations/global/workloadIdentityPools/github-hosting/providers/github-main
+          service_account: github-hosting@khaled-ai-intake.iam.gserviceaccount.com
+      - name: Publish Hosting only
+        run: firebase deploy --only hosting --project khaled-ai-intake --non-interactive --message "GitHub main ${GITHUB_SHA:0:12}"
+      - name: Verify live pages and assets
+        run: node scripts/verify-hosting.mjs
