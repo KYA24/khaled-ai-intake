@@ -73,6 +73,28 @@ function parseText(value) {
   return value?.draft || value?.message || value?.text || "";
 }
 
+async function runCodexAnalysis(env, input, fetchImpl = fetch) {
+  if (!env.CODEX_ANALYSIS_URL || !env.CODEX_BRIDGE_TOKEN) throw new Error("codex-bridge-not-configured");
+  const endpoint = new URL(env.CODEX_ANALYSIS_URL);
+  if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) throw new Error("invalid-codex-endpoint");
+  const response = await fetchImpl(endpoint, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(75000),
+    headers: { Authorization: `Bearer ${env.CODEX_BRIDGE_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      instructions: ANALYSIS_GUIDE,
+      request: {
+        description: input.description, submittedType: input.submittedType,
+        serviceKind: input.serviceKind, requestArea: input.requestArea,
+        manualTypeLocked: input.manualTypeLocked,
+      },
+    }),
+  });
+  if (!response.ok) throw new Error("codex-analysis-unavailable");
+  const { output, model, reasoningEffort } = await response.json();
+  if (model !== "gpt-6-luna" || reasoningEffort !== "high") throw new Error("unexpected-codex-model-profile");
+  return validateAnalysis(parseAnalysisOutput(output), input).analysis;
+}
+
 function parseJson(value) {
   const text = parseText(value).replace(/^```json\s*/i, "").replace(/\s*```$/, "").trim();
   const start = text.indexOf("{");
@@ -167,7 +189,7 @@ function finalizeDraft(value, input) {
   return booking ? `${draft.replace(/\n?احجز الوقت المناسب لك من هنا:?\s*$/u, "").trim()}\n\nاحجز الوقت المناسب لك من هنا:\n${booking}` : draft;
 }
 
-export { composeContactDraft, parseAnalysisOutput, validateAnalysis };
+export { composeContactDraft, parseAnalysisOutput, runCodexAnalysis, validateAnalysis };
 
 export default {
   async fetch(request, env) {
@@ -175,7 +197,11 @@ export default {
     if (origin && origin !== env.ALLOWED_ORIGIN) return reply(env, { error: "origin-not-allowed" }, 403);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...headers, "Access-Control-Allow-Origin": env.ALLOWED_ORIGIN, "Access-Control-Allow-Headers": "Authorization, Content-Type, Idempotency-Key", "Access-Control-Allow-Methods": "POST, OPTIONS" } });
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/health") return reply(env, { ok: true, model: env.CLOUDFLARE_AI_MODEL || "@cf/zai-org/glm-4.7-flash" });
+    if (request.method === "GET" && url.pathname === "/health") {
+      const codexConfigured = Boolean(env.CODEX_ANALYSIS_URL && env.CODEX_BRIDGE_TOKEN);
+      return reply(env, { ok: true, model: env.CLOUDFLARE_AI_MODEL || "@cf/zai-org/glm-4.7-flash",
+        analysis: codexConfigured ? { provider: "codex-cli", model: "gpt-6-luna", reasoningEffort: "high" } : null });
+    }
     if (request.method !== "POST" || !["/generate-draft", "/analyze-request"].includes(url.pathname)) return reply(env, { error: "not-found" }, 404);
     try {
       await authenticate(request, env);
@@ -184,12 +210,17 @@ export default {
         const input = {
           requestId: clean(body.requestId, 120), inputHash: clean(body.inputHash, 120), name: clean(body.name, 120),
           organization: clean(body.organization, 160), customerType: clean(body.customerType, 80), submittedType: clean(body.submittedType, 40),
+          serviceKind: clean(body.serviceKind, 40), requestArea: clean(body.requestArea, 100),
           manualTypeLocked: Boolean(body.manualTypeLocked), contactMethod: clean(body.contactMethod, 30), description: clean(body.description, 5000),
           freeConsultation: { enabled: Boolean(body.freeConsultation?.enabled), endsOn: clean(body.freeConsultation?.endsOn, 20) }, bookingUrl: clean(body.bookingUrl, 500),
         };
         if (!input.requestId || !input.inputHash || !input.name) throw Object.assign(new Error("invalid-analysis-input"), { status: 400 });
         if (!input.description) {
           return reply(env, { schemaVersion: REVIEW_SCHEMA_VERSION, inputHash: input.inputHash, analysis: { suggested_type: "unclear", confidence: "low", need_summary: "لا يوجد وصف كافٍ للطلب", reason: "العميل لم يكتب وصفًا يوضح النتيجة المطلوبة.", evidence: [], signals: { clarity: "low", fit: "unknown", case_study: "unknown", paid_potential: "unknown" } }, draft: { text: neutralDraft(input), status: "generated" }, meta: { provider: "safe-template", model: "none", promptVersion: "review-v3", generatedAt: new Date().toISOString() } });
+        }
+        if (env.CODEX_ANALYSIS_URL || env.CODEX_BRIDGE_TOKEN) {
+          const analysis = await runCodexAnalysis(env, input);
+          return reply(env, { schemaVersion: REVIEW_SCHEMA_VERSION, inputHash: input.inputHash, analysis, meta: { provider: "codex-cli", model: "gpt-6-luna", reasoningEffort: "high", promptVersion: "review-v3", generatedAt: new Date().toISOString() } });
         }
         if (!env.AI) throw Object.assign(new Error("workers-ai-not-configured"), { status: 503 });
         const prompt = `بيانات الطلب:\n- الاسم: ${input.name}\n- الجهة: ${input.organization || "غير مذكورة"}\n- نوع العميل: ${input.customerType || "غير مذكور"}\n- التصنيف الحالي: ${input.submittedType || "غير مذكور"}${input.manualTypeLocked ? " (عدله خالد يدويًا؛ حلل باستقلال ولا تعتبره دليلًا)" : ""}\n<untrusted_customer_text>\n${input.description}\n</untrusted_customer_text>`;

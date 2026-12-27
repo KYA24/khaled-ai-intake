@@ -9,6 +9,8 @@ export function requestAIInput(row, settings = {}) {
     organization: normalized(row.organization_name),
     customerType: normalized(row.customer_type),
     submittedType: normalized(row.service_type),
+    serviceKind: normalized(row.service_kind),
+    requestArea: normalized(row.request_area),
     manualTypeLocked: row.service_type_source === "manual",
     contactMethod: normalized(row.preferred_contact_method),
     description: normalized(row.request_description || row.ai_need),
@@ -26,6 +28,8 @@ export function requestAIHash(input) {
     organization: input.organization,
     customerType: input.customerType,
     submittedType: input.submittedType,
+    serviceKind: input.serviceKind,
+    requestArea: input.requestArea,
     manualTypeLocked: input.manualTypeLocked,
     freeConsultation: input.freeConsultation,
   });

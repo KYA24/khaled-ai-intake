@@ -42,7 +42,7 @@ export async function analyzeRequest(input) {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || `request-analysis-${response.status}`);
-    if (!payload.analysis || !payload.draft?.text) throw new Error("request-analysis-empty");
+    if (!payload.analysis) throw new Error("request-analysis-empty");
     return payload;
   } catch (error) {
     if (error.name === "AbortError") throw new Error("request-analysis-timeout");
