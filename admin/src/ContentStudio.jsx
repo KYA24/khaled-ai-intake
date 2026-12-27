@@ -89,10 +89,12 @@ function StudioWorkspace({ header, studio }) {
             setAdding(false); setView("vault"); setNotice("انحفظت الفكرة في المحتوى الجاي.");
           }} />}
 
-        <nav className="studio-editor-tabs" aria-label="عرض الاستوديو">
-          <button type="button" aria-pressed={view === "ideas"} onClick={() => setView("ideas")}><Lightbulb size={16} aria-hidden="true" /> الدفعات السابقة</button>
-          <button type="button" aria-pressed={view === "vault"} onClick={() => setView("vault")}><CalendarDays size={16} aria-hidden="true" /> المحتوى الجاي{vault.length ? ` · ${numberFormat.format(vault.length)}` : ""}</button>
-        </nav>
+        {(batch || loading) && (
+          <nav className="studio-editor-tabs" aria-label="عرض الاستوديو">
+            <button type="button" aria-pressed={view === "ideas"} onClick={() => setView("ideas")}><Lightbulb size={16} aria-hidden="true" /> الدفعات السابقة</button>
+            <button type="button" aria-pressed={view === "vault"} onClick={() => setView("vault")}><CalendarDays size={16} aria-hidden="true" /> المحتوى الجاي{vault.length ? ` · ${numberFormat.format(vault.length)}` : ""}</button>
+          </nav>
+        )}
         {reviewError && <p className="studio-status" role="alert">تعذّر تحميل التقييمات. حدّث الصفحة وحاول مرة ثانية.</p>}
         {view === "vault" ? <section className="studio-vault" aria-label="المحتوى الجاي">
           {vault.length ? <div className="studio-idea-list">{vault.map((review) => <StudioProduction key={review.id} review={review}

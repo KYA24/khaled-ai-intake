@@ -6,7 +6,7 @@ assert(base.origin === "https://khaled-ai-intake.web.app" || (base.protocol === 
 const root = new URL("../dist-hosting/", import.meta.url);
 const routes = new Map([
   ["/", "index.html"],
-  ...["", "/analytics", "/ai-usage", "/content-studio", "/live-reports"].map(route => ["/admin" + route, "admin-shell.html"]),
+  ...["", "/analytics", "/ai-usage", "/content-studio", "/live-reports", "/settings"].map(route => ["/admin" + route, "admin-shell.html"]),
   ["/app-version.json", "app-version.json"],
   ["/admin-app-version.json", "admin-app-version.json"],
 ]);

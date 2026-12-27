@@ -11,23 +11,30 @@ import {
   Check,
   CircleCheckBig,
   CircleDashed,
+  Columns3,
+  Copy,
   FileText,
   Lightbulb,
   LogIn,
   LogOut,
   ListChecks,
   Mail,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   Phone,
   Save,
   Search,
+  Settings,
   SlidersHorizontal,
   Sparkles,
+  Table2,
   Trash2,
   UserRound,
   UsersRound,
   WandSparkles,
   X,
+  Zap,
 } from "lucide-react";
 import {
   ADMIN_EMAIL,
@@ -63,13 +70,27 @@ import "./liveReports.css";
 import { CONTENT_STUDIO_PATH } from "./contentStudio";
 // import WeeklySupportSection from "./WeeklySupportSection"; // مخفي بناءً على طلب المستخدم
 import "./weekly-support.css";
+import "./admin-workspace.css";
 import { REQUEST_TYPE_OPTIONS, serviceDurationFor } from "./requestClassification";
 import { AI_REVIEW_VERSION, aiTypeSuggestion, requestAIHash, requestAIInput } from "./requestAI";
 import { summarizeRequestStates } from "./requestMetrics";
+import {
+  ADMIN_THEMES,
+  applyAdminPrefsToDocument,
+  buildApprovedMessage,
+  DEFAULT_BOOKING_URL,
+  formatHonorificName,
+  loadAdminPrefs,
+  optionalCustomerTypeLabel,
+  optionalSourceLabel,
+  saveAdminPrefs,
+  TABLE_COLUMN_OPTIONS,
+} from "./adminPreferences";
 
 const ContentStudio = lazy(() => import("./ContentStudio"));
 const OWNER_EMAIL = ADMIN_EMAIL;
 const PORTFOLIO_URL = import.meta.env.VITE_PORTFOLIO_URL || "https://khaled-alateeq.netlify.app";
+const BOOKING_URL = import.meta.env.VITE_BOOKING_URL || DEFAULT_BOOKING_URL;
 const LIVE_REPORT_JSON_SCHEMA_TEXT = JSON.stringify(LIVE_REPORT_JSON_SCHEMA, null, 2);
 const initial = {
   full_name: "",
@@ -277,19 +298,43 @@ function Success() {
   );
 }
 function AdminApp() {
-  const [auth, setAuth] = useState({ loading: true, user: null, error: "" }),
+  const [prefs, setPrefs] = useState(() => loadAdminPrefs()),
+    [auth, setAuth] = useState({ loading: true, user: null, error: "" }),
     [rows, setRows] = useState([]),
     [queryText, setQueryText] = useState(""),
     [statusFilter, setStatusFilter] = useState("active"),
+    [priorityFilter, setPriorityFilter] = useState("all"),
+    [kindFilter, setKindFilter] = useState("all"),
     [typeFilter, setTypeFilter] = useState("all"),
     [sourceFilter, setSourceFilter] = useState("all"),
-    [sort, setSort] = useState("newest"),
+    [sort, setSort] = useState("priority"),
+    [viewMode, setViewMode] = useState(() => loadAdminPrefs().defaultView),
+    [mobileCardMode, setMobileCardMode] = useState(() => loadAdminPrefs().mobileCardMode),
     [selectedId, setSelectedId] = useState(null),
+    [focusId, setFocusId] = useState(null),
+    [showColPicker, setShowColPicker] = useState(false),
+    [toast, setToast] = useState(""),
     [dataError, setDataError] = useState(""),
     [analyticsEvents, setAnalyticsEvents] = useState([]),
     [analyticsError, setAnalyticsError] = useState(""),
     [aiUsageEvents, setAIUsageEvents] = useState([]),
     [aiUsageError, setAIUsageError] = useState("");
+  const toastTimerRef = useRef(null);
+  const showToast = (message) => {
+    setToast(message);
+    window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(""), 2400);
+  };
+  const updatePrefs = (patch) => {
+    setPrefs((prev) => {
+      const next = saveAdminPrefs({ ...prev, ...patch });
+      applyAdminPrefsToDocument(next);
+      return next;
+    });
+  };
+  useEffect(() => {
+    applyAdminPrefsToDocument(prefs);
+  }, [prefs]);
   useEffect(() => {
     document.title = "طلبات خالد · AI Workflow";
     const manifest = document.createElement("link");
@@ -351,13 +396,31 @@ function AdminApp() {
   );
   useEffect(() => {
     if (auth.user?.email !== OWNER_EMAIL) return;
-    if (window.location.pathname.startsWith("/admin/live-reports") || window.location.pathname === CONTENT_STUDIO_PATH || window.location.pathname === CONTENT_STUDIO_PATH + "/") return;
+    if (
+      window.location.pathname.startsWith("/admin/live-reports") ||
+      window.location.pathname.startsWith("/admin/settings") ||
+      window.location.pathname === CONTENT_STUDIO_PATH ||
+      window.location.pathname === CONTENT_STUDIO_PATH + "/"
+    ) return;
     if (window.location.pathname.startsWith("/admin/ai-usage"))
       return subscribeAIUsageEvents(setAIUsageEvents, (e) => setAIUsageError(e.message));
     if (window.location.pathname.startsWith("/admin/analytics"))
       return subscribeAnalyticsEvents(setAnalyticsEvents, (e) => setAnalyticsError(e.message));
     return subscribeSubmissions(setRows, (e) => setDataError(e.message));
   }, [auth.user]);
+  const copyMessage = (row) => {
+    const text = standardContactMessage(row);
+    navigator.clipboard?.writeText?.(text).catch(() => {});
+    showToast(`تم نسخ رسالة ${formatHonorificName(displayName(row))}`);
+  };
+  const changeStatus = async (id, status) => {
+    try {
+      await updateSubmission(id, { status });
+      showToast(`تم التحديث إلى «${stateLabels[status] || status}»`);
+    } catch {
+      setDataError("تعذر تحديث الحالة");
+    }
+  };
   if (auth.loading) return <AdminLoading />;
   if (!auth.user)
     return (
@@ -395,163 +458,364 @@ function AdminApp() {
     return <AIUsageDashboard user={auth.user} events={aiUsageEvents} error={aiUsageError} />;
   if (window.location.pathname.startsWith("/admin/analytics"))
     return <AnalyticsDashboard user={auth.user} events={analyticsEvents} error={analyticsError} />;
+  if (window.location.pathname.startsWith("/admin/settings"))
+    return (
+      <SettingsView
+        user={auth.user}
+        prefs={prefs}
+        onUpdatePrefs={(patch, message) => {
+          updatePrefs(patch);
+          if (patch.defaultView) setViewMode(patch.defaultView);
+          if (patch.mobileCardMode) setMobileCardMode(patch.mobileCardMode);
+          if (message) showToast(message);
+        }}
+        toast={toast}
+      />
+    );
+  const needsAttention = (row) => {
+    const st = requestState(row);
+    return st !== "consultation_delivered" && (row.request_priority === "urgent" || st === "two_days_old");
+  };
   const filtered = rows
     .filter((r) =>
       [displayName(r), requestDescription(r), r.email, r.phone, r.organization_name, r.request_area, r.service_kind, serviceRequestLabel(r)]
         .join(" ")
         .toLowerCase()
-        .includes(queryText.toLowerCase()),
+        .includes(queryText.trim().toLowerCase()),
     )
     .filter((r) => statusFilterMatches(r, statusFilter))
+    .filter((r) => priorityFilter === "all" || (priorityFilter === "urgent" ? r.request_priority === "urgent" : r.request_priority !== "urgent"))
+    .filter((r) => kindFilter === "all" || (r.service_kind || r.service_type) === kindFilter)
     .filter((r) => typeFilter === "all" || r.customer_type === typeFilter)
-    .filter(
-      (r) => sourceFilter === "all" || (r.source || "direct") === sourceFilter,
-    )
+    .filter((r) => sourceFilter === "all" || optionalSourceLabel(r) === sourceFilter)
     .sort((a, b) => {
+      if (sort === "priority") {
+        const aAtt = needsAttention(a) ? 0 : 1;
+        const bAtt = needsAttention(b) ? 0 : 1;
+        if (aAtt !== bAtt) return aAtt - bAtt;
+        const aUrg = a.request_priority === "urgent" ? 0 : 1;
+        const bUrg = b.request_priority === "urgent" ? 0 : 1;
+        if (aUrg !== bUrg) return aUrg - bUrg;
+      }
       const aTime = a.submitted_at?.seconds || 0;
       const bTime = b.submitted_at?.seconds || 0;
       return sort === "oldest" ? aTime - bTime : bTime - aTime;
-	    });
-	  const typeSuggestionRows = filtered
-	    .map((row) => ({ row, suggestion: aiTypeSuggestion(row) }))
-	    .filter((item) => item.suggestion)
-	    .slice(0, 4);
-	  const selected = rows.find((row) => row.id === selectedId);
+    });
+  const typeSuggestionRows = filtered
+    .map((row) => ({ row, suggestion: aiTypeSuggestion(row) }))
+    .filter((item) => item.suggestion)
+    .slice(0, 4);
+  const selected = rows.find((row) => row.id === selectedId);
+  const activeFocusRow = filtered.find((row) => row.id === focusId) || filtered[0] || null;
+  const attentionRows = filtered.filter(needsAttention);
+  const regularRows = filtered.filter((r) => !needsAttention(r));
+  const summary = summarizeRequestStates(rows.map(requestState));
+  const urgentActiveCount = rows.filter(needsAttention).length;
+  const hasActiveFilters = Boolean(
+    queryText.trim() ||
+    statusFilter !== "active" ||
+    priorityFilter !== "all" ||
+    kindFilter !== "all" ||
+    typeFilter !== "all" ||
+    sourceFilter !== "all" ||
+    sort !== "priority"
+  );
+  const resetFilters = () => {
+    setQueryText("");
+    setStatusFilter("active");
+    setPriorityFilter("all");
+    setKindFilter("all");
+    setTypeFilter("all");
+    setSourceFilter("all");
+    setSort("priority");
+    showToast("تمت إعادة ضبط الفلاتر");
+  };
+  const toggleTableColumn = (key) => {
+    updatePrefs({
+      tableColumns: {
+        ...prefs.tableColumns,
+        [key]: !prefs.tableColumns[key],
+      },
+    });
+  };
   return (
     <main className="admin-shell">
       <AdminHeader user={auth.user} />
-      <Stats rows={rows} />
-      {/* <WeeklySupportSection rows={rows} onOpen={(row) => setSelectedId(row.id)} /> */}
-      <section className="requests">
-        <div className="requests-head">
-          <div>
-            <p className="admin-kicker">إدارة الطلبات</p>
-            <h2>طلبات الجلسات والخدمات</h2>
+      <section className="ws-kpis ws-stagger" aria-label="ملخص الطلبات">
+        <button type="button" className={`ws-kpi ws-animate-in ${statusFilter === "all" ? "is-active" : ""}`} onClick={() => setStatusFilter("all")}>
+          <div><small>كل الطلبات</small><strong>{summary.total}</strong></div>
+          <span className="ws-kpi-badge"><UsersRound size={18} /></span>
+        </button>
+        <button type="button" className={`ws-kpi ws-animate-in ${statusFilter === "active" && priorityFilter === "all" ? "is-active" : ""}`} onClick={() => { setStatusFilter("active"); setPriorityFilter("all"); }}>
+          <div><small>النشطة</small><strong>{summary.total - summary.completed}</strong></div>
+          <span className="ws-kpi-badge"><CircleDashed size={18} /></span>
+        </button>
+        <button type="button" className={`ws-kpi ws-animate-in ${priorityFilter === "urgent" ? "is-active" : ""}`} onClick={() => { setStatusFilter("active"); setPriorityFilter("urgent"); }}>
+          <div><small>عاجل / متأخر</small><strong>{urgentActiveCount}</strong></div>
+          <span className="ws-kpi-badge warn"><Zap size={18} /></span>
+        </button>
+        <button type="button" className={`ws-kpi ws-animate-in ${statusFilter === "consultation_delivered" ? "is-active" : ""}`} onClick={() => setStatusFilter("consultation_delivered")}>
+          <div><small>مكتملة ({summary.donePercent}%)</small><strong>{summary.completed}</strong></div>
+          <span className="ws-kpi-badge"><CircleCheckBig size={18} /></span>
+        </button>
+      </section>
+
+      <section className="ws-toolbar ws-animate-in" aria-label="إدارة وفلاتر الطلبات">
+        <div className="ws-toolbar-top">
+          <div className="ws-heading-group">
+            <h1>طلبات الجلسات والخدمات</h1>
+            <span className="ws-count-pill">{filtered.length} من {rows.length}</span>
           </div>
-          <span className="results-count">
-            {filtered.length} من {rows.length}
-          </span>
+          <div className="ws-view-switch" role="group" aria-label="طريقة العرض">
+            <button type="button" aria-pressed={viewMode === "focus"} onClick={() => setViewMode("focus")}>
+              <Columns3 size={15} /> تركيز
+            </button>
+            <button type="button" aria-pressed={viewMode === "board"} onClick={() => setViewMode("board")}>
+              <LayoutGridIcon /> مراحل
+            </button>
+            <button type="button" aria-pressed={viewMode === "table"} onClick={() => setViewMode("table")}>
+              <Table2 size={15} /> جدول مرن
+            </button>
+          </div>
         </div>
-        <div className="filters" aria-label="فلترة الطلبات">
-          <label className="search">
-            <Search size={17} />
+
+        <div className="ws-status-strip" role="list" aria-label="حالة الطلب">
+          {statusFilterOptions.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              className={`ws-tab ${statusFilter === value ? "active" : ""}`}
+              onClick={() => setStatusFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="ws-filter-grid" aria-label="فلترة الطلبات">
+          <label className="ws-search">
+            <Search size={16} />
             <input
+              className="ws-input"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
-              placeholder="ابحث بالاسم أو المشكلة"
+              placeholder="ابحث بالاسم، المشكلة، المجال، أو الجوال"
             />
           </label>
-          <div className="status-filter-tabs" role="list" aria-label="حالة الطلب">
-            <SlidersHorizontal size={16} />
-            {statusFilterOptions.map(({ value, label }) => (
+          <select className="ws-select" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} aria-label="الأولوية">
+            <option value="all">كل الأولويات</option>
+            <option value="urgent">عاجل</option>
+            <option value="normal">عادي</option>
+          </select>
+          <select className="ws-select" value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} aria-label="نوع الخدمة">
+            <option value="all">كل الخدمات</option>
+            <option value="consultation">استشارة</option>
+            <option value="skill">تخصيص مهارة</option>
+            <option value="website">بناء موقع</option>
+            <option value="tool">أداة وأتمتة</option>
+            <option value="other">أخرى</option>
+          </select>
+          <select className="ws-select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="نوع العميل">
+            <option value="all">كل العملاء</option>
+            <option value="individual">أفراد</option>
+            <option value="organization_or_project_owner">جهات وأصحاب مشاريع</option>
+            <option value="organization">جهات قديمة</option>
+          </select>
+          <select className="ws-select" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} aria-label="المصدر">
+            <option value="all">كل المصادر</option>
+            <option value="tiktok">TikTok</option>
+            <option value="linkedin">LinkedIn</option>
+            <option value="live">Live</option>
+            <option value="direct">Direct</option>
+            <option value="referral">إحالة</option>
+            <option value="other">Other</option>
+            <option value="instagram">Instagram (قديم)</option>
+          </select>
+          <select className="ws-select" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="الترتيب">
+            <option value="priority">الأولوية أولًا</option>
+            <option value="newest">الأحدث أولًا</option>
+            <option value="oldest">الأقدم أولًا</option>
+          </select>
+          {hasActiveFilters ? (
+            <button type="button" className="ws-reset-btn" onClick={resetFilters}>مسح الفلاتر</button>
+          ) : viewMode === "table" ? (
+            <button type="button" className="ws-reset-btn" onClick={() => setShowColPicker((v) => !v)}>الأعمدة</button>
+          ) : null}
+        </div>
+
+        {viewMode === "table" && (showColPicker || hasActiveFilters) && (
+          <div className="ws-columns-bar" aria-label="إظهار أو إخفاء أعمدة الجدول">
+            <span>أعمدة الجدول:</span>
+            {TABLE_COLUMN_OPTIONS.map(({ key, label }) => (
               <button
-                key={value}
+                key={key}
                 type="button"
-                className={statusFilter === value ? "active" : ""}
-                onClick={() => setStatusFilter(value)}
+                className="ws-col-chip"
+                aria-pressed={Boolean(prefs.tableColumns[key])}
+                onClick={() => toggleTableColumn(key)}
               >
                 {label}
               </button>
             ))}
           </div>
-          <label className="filter-control">
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              aria-label="نوع العميل"
-            >
-              <option value="all">كل العملاء</option>
-              <option value="individual">أفراد</option>
-              <option value="organization_or_project_owner">جهات وأصحاب مشاريع</option>
-              <option value="organization">جهات قديمة</option>
-            </select>
-          </label>
-          <label className="filter-control">
-            <select
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
-              aria-label="المصدر"
-            >
-              <option value="all">كل المصادر</option>
-              <option value="tiktok">TikTok</option>
-              <option value="linkedin">LinkedIn</option>
-              <option value="live">Live</option>
-              <option value="direct">Direct</option>
-              <option value="referral">إحالة</option>
-              <option value="other">Other</option>
-              <option value="instagram">Instagram (قديم)</option>
-            </select>
-          </label>
-          <label className="filter-control sort-control">
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
-              aria-label="الترتيب"
-            >
-              <option value="newest">الأحدث أولًا</option>
-              <option value="oldest">الأقدم أولًا</option>
-            </select>
-          </label>
-        </div>
-	        {dataError && (
-	          <div className="submit-error">تعذر تحميل الطلبات: {dataError}</div>
-	        )}
-	        <TypeSuggestionsPanel
-	          items={typeSuggestionRows}
-	          onOpen={(row) => setSelectedId(row.id)}
-	          onAction={async (row, action, suggestion) => {
-	            try {
-	              await saveTypeSuggestionDecision(row.id, row, action, suggestion);
-	            } catch {
-	              setDataError("تعذر تحديث مقترح نوع الطلب");
-	            }
-	          }}
-	        />
-	        <div className="requests-table-wrap">
-          <table className="requests-table">
-            <thead>
-              <tr>
-                <th>العميل</th>
-                <th>الطلب</th>
-                <th>النوع</th>
-                <th>الحالة</th>
-                <th>الوصف / الأولوية</th>
-                <th>التواصل</th>
-                <th>التاريخ</th>
-                <th aria-label="فتح" />
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((row) => (
-	                <RequestRow
-	                  key={row.id}
-	                  row={row}
-	                  onOpen={() => setSelectedId(row.id)}
-	                  onStatusChange={async (id, status) => { try { await updateSubmission(id, { status }); } catch { setDataError("تعذر تحديث الحالة"); } }}
-	                />
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="request-cards-mobile">
-          {filtered.map((row) => (
-	            <RequestMobileCard
-	              key={row.id}
-	              row={row}
-	              onOpen={() => setSelectedId(row.id)}
-	              onStatusChange={async (id, status) => { try { await updateSubmission(id, { status }); } catch { setDataError("تعذر تحديث الحالة"); } }}
-	            />
-          ))}
-        </div>
-        <div>
-          {!filtered.length && !dataError && (
-            <div className="empty">ما فيه طلبات تطابق الفلاتر.</div>
-          )}
-        </div>
+        )}
       </section>
+
+      {dataError && <div className="submit-error">تعذر تحميل الطلبات: {dataError}</div>}
+
+      <TypeSuggestionsPanel
+        items={typeSuggestionRows}
+        onOpen={(row) => setSelectedId(row.id)}
+        onAction={async (row, action, suggestion) => {
+          try {
+            await saveTypeSuggestionDecision(row.id, row, action, suggestion);
+          } catch {
+            setDataError("تعذر تحديث مقترح نوع الطلب");
+          }
+        }}
+      />
+
+      {/* Desktop View Modes */}
+      <div className="ws-desktop-views ws-panel-swap" key={viewMode}>
+        {!filtered.length && !dataError ? (
+          <div className="empty">ما فيه طلبات تطابق الفلاتر الحالية.</div>
+        ) : viewMode === "focus" ? (
+          <div className="ws-focus-layout">
+            <section className="ws-queue ws-stagger" aria-label="قائمة الطلبات">
+              {attentionRows.length > 0 && (
+                <>
+                  <div className="ws-queue-group-title warn">
+                    <span>تحتاج رد الآن</span>
+                    <span>{attentionRows.length}</span>
+                  </div>
+                  {attentionRows.map((row) => (
+                    <FocusQueueCard
+                      key={row.id}
+                      row={row}
+                      urgent
+                      selected={activeFocusRow?.id === row.id}
+                      onSelect={() => setFocusId(row.id)}
+                    />
+                  ))}
+                </>
+              )}
+              {regularRows.length > 0 && (
+                <>
+                  <div className="ws-queue-group-title">
+                    <span>باقي الطلبات</span>
+                    <span>{regularRows.length}</span>
+                  </div>
+                  {regularRows.map((row) => (
+                    <FocusQueueCard
+                      key={row.id}
+                      row={row}
+                      selected={activeFocusRow?.id === row.id}
+                    onSelect={() => setFocusId(row.id)}
+                    />
+                  ))}
+                </>
+              )}
+            </section>
+            {activeFocusRow && (
+              <FocusDetailCanvas
+                key={activeFocusRow.id}
+                row={activeFocusRow}
+                onStatusChange={changeStatus}
+                onCopy={copyMessage}
+                onToast={showToast}
+                onDeleted={() => {
+                  setFocusId(null);
+                  showToast("تم حذف الطلب");
+                }}
+              />
+            )}
+          </div>
+        ) : viewMode === "board" ? (
+          <KanbanBoardView
+            rows={filtered}
+            onOpen={(row) => setSelectedId(row.id)}
+            onStatusChange={changeStatus}
+            onCopy={copyMessage}
+          />
+        ) : (
+          <div className="ws-table-wrap">
+            <table className="requests-table">
+              <thead>
+                <tr>
+                  <th>العميل</th>
+                  {prefs.tableColumns.description && <th>الطلب</th>}
+                  {prefs.tableColumns.area && <th>المجال / النوع</th>}
+                  {prefs.tableColumns.status && <th>الحالة</th>}
+                  {prefs.tableColumns.priority && <th>الأولوية</th>}
+                  {prefs.tableColumns.contact && <th>التواصل</th>}
+                  {prefs.tableColumns.date && <th>التاريخ</th>}
+                  <th aria-label="فتح" />
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((row) => (
+                  <RequestRow
+                    key={row.id}
+                    row={row}
+                    columns={prefs.tableColumns}
+                    onOpen={() => setSelectedId(row.id)}
+                    onStatusChange={changeStatus}
+                    onCopy={() => copyMessage(row)}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Mobile View Mode Toggle + Large / Compact Cards */}
+      <div className="ws-mobile-card-toggle" aria-label="تبديل حجم بطاقات الجوال">
+        <span>عرض الجوال: {mobileCardMode === "large" ? "بطاقات كبيرة" : "اتصال سريع"}</span>
+        <button
+          type="button"
+          onClick={() => {
+            const next = mobileCardMode === "large" ? "compact" : "large";
+            setMobileCardMode(next);
+            updatePrefs({ mobileCardMode: next });
+          }}
+        >
+          {mobileCardMode === "large" ? <><Minimize2 size={14} /> بطاقات صغيرة للواتساب</> : <><Maximize2 size={14} /> عرض المزيد كبطاقات كبيرة</>}
+        </button>
+      </div>
+      <div className="ws-mobile-cards ws-stagger">
+        {!filtered.length && !dataError ? (
+          <div className="empty">ما فيه طلبات تطابق الفلاتر الحالية.</div>
+        ) : filtered.map((row) => (
+          mobileCardMode === "compact" ? (
+            <RequestCompactMobileCard
+              key={row.id}
+              row={row}
+              onOpen={() => setSelectedId(row.id)}
+            />
+          ) : (
+            <RequestMobileCard
+              key={row.id}
+              row={row}
+              onOpen={() => setSelectedId(row.id)}
+              onStatusChange={changeStatus}
+              onCopy={() => copyMessage(row)}
+            />
+          )
+        ))}
+      </div>
+
       {selected && (
-        <RequestDrawer key={selected.id} row={selected} onClose={() => setSelectedId(null)} />
+        <RequestDrawer
+          key={selected.id}
+          row={selected}
+          onClose={() => setSelectedId(null)}
+          onStatusChange={changeStatus}
+          onCopy={() => copyMessage(selected)}
+          onToast={showToast}
+        />
       )}
+      {toast && <div className="ws-toast" role="status">{toast}</div>}
     </main>
   );
 }
@@ -705,37 +969,40 @@ function AIUsageDashboard({ user, events, error }) {
   const today = success.filter((event) => timeOf(event) >= startOfToday);
   const month = success.filter((event) => timeOf(event) >= startOfMonth);
   const last = success.slice(0, 20);
-  const model = success.find((event) => event.model)?.model || "@cf/zai-org/glm-4.7-flash";
+  const model = success.find((event) => event.model)?.model || "luna-bridge";
+  const provider = success.find((event) => event.provider)?.provider || "Luna / Workers AI";
   const nextReset = new Intl.DateTimeFormat("ar-SA", { dateStyle: "full" }).format(nextMonth);
+  const featureLabel = (feature) =>
+    ({ "request-analysis": "تحليل طلب", "whatsapp-draft": "مسودة واتساب", draft: "مسودة" })[feature] || feature || "استخدام";
   return <main className="admin-shell analytics-shell">
     <AdminHeader user={user} />
-    <section className="analytics-heading">
+    <section className="analytics-heading ws-animate-in">
       <div>
-        <p className="admin-kicker">Workers AI Usage</p>
+        <p className="admin-kicker">AI Usage</p>
         <h1>استخدام الذكاء</h1>
-        <p>تتبع داخلي لمرات توليد المسودات داخل هذا التطبيق. الحد الرسمي والرصيد الفعلي يبقى في لوحة Cloudflare.</p>
+        <p>تتبع داخلي لمرات تحليل الطلبات أو توليد المسودات داخل هذا التطبيق، ويعرض المزوّد الفعلي من أحدث سجل.</p>
       </div>
     </section>
     {error && <div className="submit-error">تعذر تحميل استخدام الذكاء: {error}</div>}
-    <section className="analytics-kpis">
+    <section className="analytics-kpis ws-stagger">
       <AnalyticsKpi label="اليوم" value={today.length} />
       <AnalyticsKpi label="هذا الشهر" value={month.length} />
       <AnalyticsKpi label="كل المسجل" value={success.length} />
       <AnalyticsKpi label="النموذج" value={model.split("/").pop()} />
-      <AnalyticsKpi label="المزود" value="Cloudflare" />
+      <AnalyticsKpi label="المزود الفعلي" value={provider} />
       <AnalyticsKpi label="تجدد العداد الشهري" value={nextReset} />
     </section>
     <section className="analytics-grid">
       <article className="analytics-card">
         <h2>ملاحظة الحدود</h2>
-        <p className="live-muted">Cloudflare Workers AI يحاسب حسب سياسة حساب Cloudflare والـquota المتاحة له. هذه الصفحة تقيس استخدامنا من داخل التطبيق: كل ضغطة توليد ناجحة = عملية واحدة.</p>
-        <p className="live-muted">إذا احتجنا رقم quota رسمي أو تكلفة دقيقة، نراجعه من Cloudflare Dashboard لأن استجابة النموذج الحالية لا ترجع عداد الرصيد.</p>
+        <p className="live-muted">تعرض هذه الصفحة الاستخدام المسجل داخل لوحة الإدارة فقط. الرصيد أو الحد الرسمي يبقى في لوحة مزود الخدمة الفعلي.</p>
+        <p className="live-muted">إذا لم يظهر حدث جديد لتحليل الطلبات، تحقق من قواعد تسجيل `request-analysis` في Firestore.</p>
       </article>
       <article className="analytics-card">
-        <h2>آخر عمليات التوليد</h2>
+        <h2>آخر العمليات المسجلة</h2>
         <div className="ai-usage-list">
           {last.length ? last.map((event) => <div key={event.id}>
-            <span><b>{event.model?.split("/").pop() || "model"}</b><small>{event.request_id || "draft"}</small></span>
+            <span><b>{event.model?.split("/").pop() || "model"} · {featureLabel(event.feature)}</b><small>{event.request_id || "—"}</small></span>
             <strong>{formatEventTime(event.created_at)}</strong>
           </div>) : <p className="mini-empty">ما فيه استخدام مسجل بعد.</p>}
         </div>
@@ -845,7 +1112,33 @@ function TimelineChart({ days, canExpand, showFull, onToggleFull }) {
 }
 function breakdown(events, key, labels) { const counts = {}; events.forEach((event) => { const value = event[key] || "other"; counts[value] = (counts[value] || 0) + 1; }); return Object.entries(labels).map(([value,label]) => ({ label, value: counts[value] || 0 })).filter((row) => row.value); }
 function Breakdown({ title, rows }) { const max = Math.max(...rows.map((row) => row.value), 1); return <article className="analytics-card breakdown"><h2>{title}</h2>{rows.length ? rows.map((row) => <div key={row.label}><span><b>{row.label}</b><strong>{row.value}</strong></span><i><em style={{ width: `${row.value / max * 100}%` }} /></i></div>) : <p className="mini-empty">لا توجد بيانات بعد.</p>}</article>; }
-function aggregateByDay(events, days) { const result = []; const actualDays = Math.min(days, 30); for (let offset = actualDays - 1; offset >= 0; offset--) { const date = new Date(); date.setHours(0,0,0,0); date.setDate(date.getDate() - offset); const key = date.toISOString().slice(0,10); result.push({ key, label: new Intl.DateTimeFormat("ar-SA", { day: "numeric", month: "short" }).format(date), views: 0, leads: 0 }); } events.forEach((event) => { const date = event.created_at?.toDate?.(); if (!date) return; const key = new Date(date.getFullYear(), date.getMonth(), date.getDate()).toISOString().slice(0,10); const day = result.find((item) => item.key === key); if (day && event.event_name === "form_view") day.views++; if (day && event.event_name === "generate_lead") day.leads++; }); result.max = Math.max(...result.flatMap((day) => [day.views, day.leads]), 1); return result; }
+function localDayKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+function aggregateByDay(events, days) {
+  const result = [];
+  const actualDays = Math.min(days, 30);
+  for (let offset = actualDays - 1; offset >= 0; offset--) {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - offset);
+    result.push({
+      key: localDayKey(date),
+      label: new Intl.DateTimeFormat("ar-SA", { day: "numeric", month: "short" }).format(date),
+      views: 0,
+      leads: 0,
+    });
+  }
+  events.forEach((event) => {
+    const date = event.created_at?.toDate?.();
+    if (!date) return;
+    const day = result.find((item) => item.key === localDayKey(date));
+    if (day && event.event_name === "form_view") day.views++;
+    if (day && event.event_name === "generate_lead") day.leads++;
+  });
+  result.max = Math.max(...result.flatMap((day) => [day.views, day.leads]), 1);
+  return result;
+}
 function Stats({ rows }) {
   const { total, fresh, reviewing, completed: reviewed, donePercent } = summarizeRequestStates(
     rows.map(requestState),
@@ -966,7 +1259,7 @@ function requestDescription(row) {
   return row.request_description || row.ai_need || "بدون وصف";
 }
 function customerTypeLabel(row) {
-  return ["organization", "organization_or_project_owner"].includes(row.customer_type) ? "جهة / مشروع" : "فرد";
+  return optionalCustomerTypeLabel(row);
 }
 function serviceTypeLabel(row) {
   return { short_session: "جلسة قصيرة", deep_session: "جلسة معمقة", service: "خدمة", appointment: "طلب حجز موعد" }[row.service_type] || "طلب سابق";
@@ -1023,12 +1316,7 @@ function buildWhatsAppUrl(row, message) {
   return `https://wa.me/${whatsappNumber(row.phone)}?text=${encodeURIComponent(message || "")}`;
 }
 function standardContactMessage(row) {
-  return `السلام عليكم ${displayName(row)}، يعطيك العافية.
-
-وصل طلبك وأبشر ولا يهمك، نقدر ندخل اجتماع مبدئي مجاني نطّلع فيه على احتياجك وكيف ممكن نخدمك.
-
-اختر الوقت المناسب لك من هنا:
-https://calendar.app.google/Cvv6iFnYt3VZZXVJ8`;
+  return buildApprovedMessage(displayName(row), BOOKING_URL);
 }
 function StatusBadge({ row }) {
   const state = requestState(row);
@@ -1066,7 +1354,276 @@ function TypeSuggestionsPanel({ items, onOpen, onAction }) {
     </section>
   );
 }
-function RequestRow({ row, onOpen, onStatusChange }) {
+function LayoutGridIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </svg>
+  );
+}
+
+function FocusQueueCard({ row, selected, urgent, onSelect }) {
+  const st = requestState(row);
+  const isUrgent = row.request_priority === "urgent" || st === "two_days_old";
+  return (
+    <button
+      type="button"
+      className={`ws-queue-item ws-animate-in ${selected ? "selected" : ""}`}
+      onClick={onSelect}
+    >
+      <div className="ws-queue-head">
+        <div className="ws-queue-name">
+          {(urgent || isUrgent) && <span className="ws-urgent-dot" aria-hidden="true" />}
+          <span>{formatHonorificName(displayName(row))}</span>
+        </div>
+        <span className="ws-queue-time">{formatDate(row)}</span>
+      </div>
+      <p className="ws-queue-preview">{requestDescription(row)}</p>
+      <div className="ws-queue-foot">
+        <span className="ws-pill accent">{serviceRequestLabel(row)}</span>
+        <span className={`ws-pill ${isUrgent ? "warn" : ""}`}>{stateLabels[st]}</span>
+      </div>
+    </button>
+  );
+}
+
+function FocusDetailCanvas({ row, onStatusChange, onCopy, onToast, onDeleted }) {
+  const [notes, setNotes] = useState(row.khaled_notes || "");
+  const [saving, setSaving] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const contactMessage = standardContactMessage(row);
+  const contactUrl = buildWhatsAppUrl(row, contactMessage);
+  const st = requestState(row);
+  const cType = customerTypeLabel(row);
+  const src = optionalSourceLabel(row);
+  const isUrgent = row.request_priority === "urgent";
+
+  const saveNotes = async () => {
+    setSaving(true);
+    try {
+      await updateSubmission(row.id, { khaled_notes: notes });
+      onToast?.("تم حفظ الملاحظات ✓");
+    } catch {
+      onToast?.("تعذر حفظ الملاحظات");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const generate = async () => {
+    setGenerating(true);
+    try {
+      if (!draftAIConfigured) throw new Error("draft-api-not-configured");
+      const input = requestAIInput(row);
+      input.inputHash = requestAIHash(input);
+      const generated = await analyzeRequest(input);
+      if (generated.inputHash !== input.inputHash) throw new Error("stale-analysis-response");
+      await updateSubmission(row.id, {
+        ai_review: {
+          schema_version: generated.schemaVersion || AI_REVIEW_VERSION,
+          input_hash: input.inputHash,
+          status: "ready",
+          ...generated.analysis,
+          provider: generated.meta?.provider || "",
+          model: generated.meta?.model || "",
+          prompt_version: generated.meta?.promptVersion || "review-v3",
+          generated_at: generated.meta?.generatedAt || new Date().toISOString(),
+        },
+      });
+      void recordAIUsageEvent({
+        provider: generated.meta?.provider,
+        model: generated.meta?.model,
+        feature: "request-analysis",
+        request_id: row.id,
+        status: "success",
+      });
+      onToast?.("تم تحديث التحليل الداخلي");
+    } catch (error) {
+      onToast?.(error.message === "draft-api-not-configured" ? "خدمة التحليل غير مربوطة" : "تعذر تحديث التحليل");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm(`حذف طلب ${formatHonorificName(displayName(row))} نهائيًا؟`)) return;
+    setDeleting(true);
+    try {
+      await deleteSubmission(row.id);
+      onDeleted?.();
+    } catch {
+      onToast?.("تعذر حذف الطلب");
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <article className="ws-focus-canvas ws-panel-swap">
+      <div className="ws-canvas-head">
+        <div>
+          <h2>{formatHonorificName(displayName(row))}</h2>
+          <div className="ws-canvas-meta">
+            <span className="ws-pill accent">{serviceRequestLabel(row)}</span>
+            {isUrgent && <span className="ws-pill warn">عاجل</span>}
+            {cType && <span className="ws-pill">{cType}</span>}
+            {src && <span className="ws-pill">{src}</span>}
+            <span>{formatDate(row, true)}</span>
+            {row.phone && <span dir="ltr">{row.phone}</span>}
+          </div>
+        </div>
+        <button type="button" className="ws-btn-danger" onClick={remove} disabled={deleting}>
+          <Trash2 size={14} /> {deleting ? "جاري الحذف" : "حذف"}
+        </button>
+      </div>
+
+      <div className="ws-stage-bar" role="group" aria-label="تحديث مرحلة الطلب">
+        {requestStates.map((state) => (
+          <button
+            key={state}
+            type="button"
+            className={`ws-stage-btn ${st === state ? "active" : ""}`}
+            onClick={() => onStatusChange(row.id, state)}
+          >
+            {stateLabels[state]}
+          </button>
+        ))}
+      </div>
+
+      <div className="ws-actions-row">
+        {row.phone && (
+          <a className="ws-btn-wa" href={contactUrl} target="_blank" rel="noreferrer">
+            <MessageCircle size={15} /> واتساب مباشر
+          </a>
+        )}
+        <button type="button" className="ws-btn-soft" onClick={() => onCopy(row)}>
+          <Copy size={15} /> نسخ الرسالة (أ.)
+        </button>
+        {row.phone && (
+          <a className="ws-btn-soft" href={`tel:${row.phone}`} dir="ltr">
+            <Phone size={15} /> اتصال
+          </a>
+        )}
+        {row.email && (
+          <a className="ws-btn-soft" href={`mailto:${row.email}`}>
+            <Mail size={15} /> بريد
+          </a>
+        )}
+        <button type="button" className="ws-btn-soft" onClick={generate} disabled={generating}>
+          <WandSparkles size={15} /> {generating ? "جاري التحليل…" : "تحليل داخلي"}
+        </button>
+      </div>
+
+      <section className="ws-need-card">
+        <small>وصف الطلب</small>
+        <p>{requestDescription(row)}</p>
+      </section>
+
+      {row.ai_review?.status === "ready" && (
+        <section className="type-suggestion">
+          <div>
+            <Lightbulb size={16} />
+            <span>تحليل داخلي{row.ai_review.provider ? ` · ${row.ai_review.provider}` : ""}</span>
+          </div>
+          {row.ai_review.need_summary && <p><b>الاحتياج:</b> {row.ai_review.need_summary}</p>}
+          <p>الأقرب إلى <b>{serviceTypeLabelValue(row.ai_review.suggested_type)}</b>. {row.ai_review.reason}</p>
+        </section>
+      )}
+
+      <details className="ws-msg-collapse">
+        <summary>
+          <span>معاينة رسالة التواصل المعتمدة (تبدأ بـ {formatHonorificName(displayName(row))})</span>
+          <span>عرض ▾</span>
+        </summary>
+        <pre>{contactMessage}</pre>
+      </details>
+
+      <div>
+        <label style={{ display: "grid", gap: "8px" }}>
+          <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--admin-muted)" }}>ملاحظات خالد</span>
+          <textarea
+            className="ws-notes-textarea"
+            rows="3"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="وش فهمت من الطلب؟ وش النقاط الناقصة؟"
+          />
+        </label>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "8px" }}>
+          <button type="button" className="ws-btn-primary" onClick={saveNotes} disabled={saving}>
+            <Save size={14} /> {saving ? "جاري الحفظ…" : "حفظ الملاحظات"}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function KanbanBoardView({ rows, onOpen, onStatusChange, onCopy }) {
+  const columns = [
+    { id: "inbox", title: "جديد ومتأخر", match: (r) => ["new", "two_days_old"].includes(requestState(r)), next: "contacted", nextLabel: "تم التواصل ←" },
+    { id: "contacted", title: "تم التواصل", match: (r) => requestState(r) === "contacted", next: "appointment_booked", nextLabel: "تم الحجز ←" },
+    { id: "booked", title: "تم حجز موعد", match: (r) => requestState(r) === "appointment_booked", next: "consultation_delivered", nextLabel: "تم الإنجاز ✓" },
+    { id: "done", title: "مكتملة", match: (r) => requestState(r) === "consultation_delivered", next: null },
+  ];
+
+  return (
+    <div className="ws-board ws-stagger">
+      {columns.map((col) => {
+        const items = rows.filter(col.match);
+        return (
+          <section key={col.id} className="ws-board-col ws-animate-in">
+            <header className="ws-board-col-head">
+              <span>{col.title}</span>
+              <span className="ws-count-pill">{items.length}</span>
+            </header>
+            {items.length ? items.map((row) => (
+              <article key={row.id} className="ws-board-card">
+                <div className="ws-queue-head">
+                  <h3>{formatHonorificName(displayName(row))}</h3>
+                  {row.request_priority === "urgent" && <span className="ws-pill warn">عاجل</span>}
+                </div>
+                <span className="ws-pill accent" style={{ width: "fit-content" }}>{serviceRequestLabel(row)}</span>
+                <p>{requestDescription(row)}</p>
+                <div className="ws-board-card-foot">
+                  <div className="ws-quick-wa-group">
+                    <button type="button" className="ws-icon-action" onClick={() => onOpen(row)} title="تفاصيل الطلب">
+                      <ChevronLeft size={15} />
+                    </button>
+                    {row.phone && (
+                      <a className="ws-icon-action wa" href={buildWhatsAppUrl(row, standardContactMessage(row))} target="_blank" rel="noreferrer" title="واتساب">
+                        <MessageCircle size={15} />
+                      </a>
+                    )}
+                    <button type="button" className="ws-icon-action" onClick={() => onCopy(row)} title="نسخ الرسالة">
+                      <Copy size={14} />
+                    </button>
+                  </div>
+                  {col.next ? (
+                    <button type="button" className="ws-col-chip" aria-pressed="true" onClick={() => onStatusChange(row.id, col.next)}>
+                      {col.nextLabel}
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--admin-purple)" }}>منجز ✓</span>
+                  )}
+                </div>
+              </article>
+            )) : (
+              <p style={{ margin: "10px 0", textAlign: "center", fontSize: "12px", color: "var(--admin-muted)" }}>لا توجد طلبات</p>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function RequestRow({ row, columns, onOpen, onStatusChange, onCopy }) {
+  const cType = customerTypeLabel(row);
+  const cols = columns || { description: true, area: true, priority: true, status: true, contact: true, date: true };
   return (
     <tr
       onClick={onOpen}
@@ -1077,36 +1634,62 @@ function RequestRow({ row, onOpen, onStatusChange }) {
         <div className="client-cell">
           <span>{displayName(row).slice(0, 1)}</span>
           <div>
-            <b>{displayName(row)}</b>
+            <b>{formatHonorificName(displayName(row))}</b>
             <small dir="ltr">{row.phone}</small>
           </div>
         </div>
       </td>
-      <td>
-        <p className="need-cell" title={requestDescription(row)}>{requestDescription(row)}</p>
-      </td>
-      <td>
-        <span className="plain-tag">
-          {serviceRequestLabel(row)} · {customerTypeLabel(row)}
-        </span>
-      </td>
-      <td>
-        <select className="inline-status" value={requestState(row)} onClick={(e) => e.stopPropagation()} onChange={(e) => onStatusChange(row.id, e.target.value)} aria-label={`تغيير حالة ${displayName(row)}`}>
-          {requestStates.map((state) => <option key={state} value={state}>{stateLabels[state]}</option>)}
-        </select>
-      </td>
-      <td><span className={`priority-tag ${row.request_priority || "low"}`}>{requestPriorityLabel(row)}</span></td>
-      <td onClick={(e) => e.stopPropagation()}>
-        <div className="quick-contact">
-          {row.preferred_contact_method === "whatsapp" && row.phone && <a href={buildWhatsAppUrl(row, standardContactMessage(row))} target="_blank" rel="noreferrer" title="فتح واتساب"><MessageCircle size={17} /></a>}
-          {row.preferred_contact_method === "email" && row.email && <a href={`mailto:${row.email}`} title="فتح البريد"><Mail size={17} /></a>}
-          {row.preferred_contact_method === "call" && row.phone && <a href={`tel:${row.phone}`} dir="ltr" title="الاتصال"><Phone size={17} /></a>}
-          <small>{contactOptions.find((x) => x.v === row.preferred_contact_method)?.l || "غير محدد"}</small>
-        </div>
-      </td>
-      <td>
-        <span className="date-cell" title={formatDate(row)}>{formatDate(row)}</span>
-      </td>
+      {cols.description && (
+        <td>
+          <p className="need-cell" title={requestDescription(row)}>{requestDescription(row)}</p>
+        </td>
+      )}
+      {cols.area && (
+        <td>
+          <span className="plain-tag">
+            {serviceRequestLabel(row)}{cType ? ` · ${cType}` : ""}
+          </span>
+        </td>
+      )}
+      {cols.status && (
+        <td>
+          <select className="inline-status" value={requestState(row)} onClick={(e) => e.stopPropagation()} onChange={(e) => onStatusChange(row.id, e.target.value)} aria-label={`تغيير حالة ${displayName(row)}`}>
+            {requestStates.map((state) => <option key={state} value={state}>{stateLabels[state]}</option>)}
+          </select>
+        </td>
+      )}
+      {cols.priority && (
+        <td><span className={`priority-tag ${row.request_priority || "low"}`}>{requestPriorityLabel(row)}</span></td>
+      )}
+      {cols.contact && (
+        <td onClick={(e) => e.stopPropagation()}>
+          <div className="ws-quick-wa-group">
+            {row.phone && (
+              <a className="ws-icon-action wa" href={buildWhatsAppUrl(row, standardContactMessage(row))} target="_blank" rel="noreferrer" title="فتح واتساب">
+                <MessageCircle size={15} />
+              </a>
+            )}
+            <button type="button" className="ws-icon-action" onClick={onCopy} title="نسخ رسالة التواصل">
+              <Copy size={14} />
+            </button>
+            {row.phone && (
+              <a className="ws-icon-action" href={`tel:${row.phone}`} dir="ltr" title="اتصال">
+                <Phone size={14} />
+              </a>
+            )}
+            {row.email && (
+              <a className="ws-icon-action" href={`mailto:${row.email}`} title="بريد إلكتروني">
+                <Mail size={14} />
+              </a>
+            )}
+          </div>
+        </td>
+      )}
+      {cols.date && (
+        <td>
+          <span className="date-cell" title={formatDate(row)}>{formatDate(row)}</span>
+        </td>
+      )}
       <td>
         <button
           className="row-open"
@@ -1122,30 +1705,198 @@ function RequestRow({ row, onOpen, onStatusChange }) {
     </tr>
   );
 }
-function RequestMobileCard({ row, onOpen, onStatusChange }) {
+
+function RequestCompactMobileCard({ row, onOpen }) {
+  const isUrgent = row.request_priority === "urgent" || requestState(row) === "two_days_old";
   return (
-    <button className="request-mobile-card" onClick={onOpen}>
-      <div>
-        <span className="mobile-avatar">{displayName(row).slice(0, 1)}</span>
-        <span>
-          <b>{displayName(row)}</b>
-          <small>{formatDate(row)}</small>
-        </span>
-        <select className="inline-status" value={requestState(row)} onClick={(e) => e.stopPropagation()} onChange={(e) => onStatusChange(row.id, e.target.value)} aria-label={`تغيير حالة ${displayName(row)}`}>
-          {requestStates.map((state) => <option key={state} value={state}>{stateLabels[state]}</option>)}
-        </select>
+    <article className="ws-m-card-compact ws-animate-in">
+      <button type="button" className="ws-m-card-compact-main" onClick={onOpen}>
+        <b>
+          {isUrgent && <span className="ws-urgent-dot" aria-hidden="true" />}
+          {formatHonorificName(displayName(row))}
+        </b>
+        <small>{serviceRequestLabel(row)} · {stateLabels[requestState(row)]}</small>
+      </button>
+      <div className="ws-m-compact-actions">
+        {row.phone && (
+          <a
+            className="ws-icon-action wa"
+            href={buildWhatsAppUrl(row, standardContactMessage(row))}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`واتساب ${displayName(row)}`}
+          >
+            <MessageCircle size={16} />
+          </a>
+        )}
+        {row.phone && (
+          <a
+            className="ws-icon-action"
+            href={`tel:${row.phone}`}
+            dir="ltr"
+            aria-label={`اتصال ${displayName(row)}`}
+          >
+            <Phone size={15} />
+          </a>
+        )}
       </div>
-      <p>{requestDescription(row)}</p>
-      <span className="mobile-card-foot">
-        <span>
-          {serviceRequestLabel(row)} · {customerTypeLabel(row)}
-        </span>
-        <ChevronLeft size={17} />
-      </span>
-    </button>
+    </article>
   );
 }
-function RequestDrawer({ row, onClose }) {
+
+function RequestMobileCard({ row, onOpen, onStatusChange, onCopy }) {
+  const cType = customerTypeLabel(row);
+  return (
+    <article className="ws-m-card-large ws-animate-in" onClick={onOpen}>
+      <div className="ws-queue-head">
+        <div>
+          <strong style={{ fontSize: "15px" }}>{formatHonorificName(displayName(row))}</strong>
+          <div style={{ fontSize: "11px", color: "var(--admin-muted)" }}>
+            {formatDate(row)} · {serviceRequestLabel(row)}{cType ? ` · ${cType}` : ""}
+          </div>
+        </div>
+        {row.request_priority === "urgent" && <span className="ws-pill warn">عاجل</span>}
+      </div>
+      <p>{requestDescription(row)}</p>
+      <div className="ws-board-card-foot" onClick={(e) => e.stopPropagation()}>
+        <select className="inline-status" value={requestState(row)} onChange={(e) => onStatusChange(row.id, e.target.value)} aria-label={`تغيير حالة ${displayName(row)}`}>
+          {requestStates.map((state) => <option key={state} value={state}>{stateLabels[state]}</option>)}
+        </select>
+        <div className="ws-quick-wa-group">
+          {row.phone && (
+            <a className="ws-btn-wa" style={{ minHeight: "34px", padding: "0 11px" }} href={buildWhatsAppUrl(row, standardContactMessage(row))} target="_blank" rel="noreferrer">
+              <MessageCircle size={14} /> واتساب
+            </a>
+          )}
+          <button type="button" className="ws-icon-action" onClick={onCopy} title="نسخ الرسالة">
+            <Copy size={14} />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function SettingsView({ user, prefs, onUpdatePrefs, toast }) {
+  return (
+    <main className="admin-shell">
+      <AdminHeader user={user} />
+      <section className="ws-settings ws-animate-in">
+        <header className="ws-settings-head">
+          <h1>الإعدادات</h1>
+          <p>خصّص مظهر لوحة الإدارة، طريقة عرض الطلبات، وكثافة الحركة — تُحفظ تفضيلاتك تلقائيًا على جهازك.</p>
+        </header>
+
+        <article className="ws-setting-card">
+          <h2>المظهر والثيمات</h2>
+          <div className="ws-theme-grid ws-stagger">
+            {ADMIN_THEMES.map((theme) => {
+              const active = prefs.theme === theme.id;
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  className="ws-theme-card ws-animate-in"
+                  aria-pressed={active}
+                  onClick={() => onUpdatePrefs({ theme: theme.id }, `تم تفعيل ثيم «${theme.name}»`)}
+                >
+                  <div className="ws-theme-preview" style={{ background: theme.swatches[0] }}>
+                    <i style={{ background: theme.swatches[2] }} />
+                    <i style={{ background: theme.swatches[1], border: "1px solid rgba(0,0,0,0.08)" }} />
+                  </div>
+                  <div className="ws-theme-swatches">
+                    {theme.swatches.map((color) => (
+                      <span key={color} style={{ background: color }} />
+                    ))}
+                  </div>
+                  <div>
+                    <b>{theme.name}</b>
+                    <small>{theme.hint}</small>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </article>
+
+        <article className="ws-setting-card">
+          <h2>تفضيلات العرض والحركة</h2>
+          <div className="ws-pref-row">
+            <div>
+              <b>طريقة العرض الافتراضية للطلبات</b>
+              <small>اختر الوضع اللي تفتح عليه لوحة الطلبات تلقائيًا</small>
+            </div>
+            <div className="ws-view-switch" style={{ display: "inline-flex" }}>
+              {[
+                ["focus", "تركيز"],
+                ["board", "مراحل"],
+                ["table", "جدول مرن"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={prefs.defaultView === id}
+                  onClick={() => onUpdatePrefs({ defaultView: id }, `العرض الافتراضي: ${label}`)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="ws-pref-row">
+            <div>
+              <b>عرض الطلبات على الجوال</b>
+              <small>بطاقات كبيرة للتفاصيل أو صغيرة للوصول السريع لواتساب والاتصال</small>
+            </div>
+            <div className="ws-view-switch" style={{ display: "inline-flex" }}>
+              <button
+                type="button"
+                aria-pressed={prefs.mobileCardMode === "large"}
+                onClick={() => onUpdatePrefs({ mobileCardMode: "large" }, "بطاقات الجوال: كبيرة")}
+              >
+                كبيرة
+              </button>
+              <button
+                type="button"
+                aria-pressed={prefs.mobileCardMode === "compact"}
+                onClick={() => onUpdatePrefs({ mobileCardMode: "compact" }, "بطاقات الجوال: صغيرة")}
+              >
+                صغيرة سريعة
+              </button>
+            </div>
+          </div>
+
+          <div className="ws-pref-row">
+            <div>
+              <b>مستوى الأنيميشن</b>
+              <small>تحكم بسرعة ونعومة الانتقالات في الواجهة</small>
+            </div>
+            <div className="ws-view-switch" style={{ display: "inline-flex" }}>
+              <button
+                type="button"
+                aria-pressed={prefs.motionLevel === "full"}
+                onClick={() => onUpdatePrefs({ motionLevel: "full" }, "الأنيميشن: غني وناعم")}
+              >
+                غني وناعم
+              </button>
+              <button
+                type="button"
+                aria-pressed={prefs.motionLevel === "calm"}
+                onClick={() => onUpdatePrefs({ motionLevel: "calm" }, "الأنيميشن: هادئ")}
+              >
+                هادئ
+              </button>
+            </div>
+          </div>
+        </article>
+      </section>
+      {toast && <div className="ws-toast" role="status">{toast}</div>}
+    </main>
+  );
+}
+
+function RequestDrawer({ row, onClose, onStatusChange, onCopy, onToast }) {
   const suggestion = aiTypeSuggestion(row);
   const [notes, setNotes] = useState(row.khaled_notes || ""),
     [requestType, setRequestType] = useState(row.service_type || ""),
@@ -1157,11 +1908,14 @@ function RequestDrawer({ row, onClose }) {
   useEffect(() => setRequestType(row.service_type || ""), [row.id, row.service_type]);
   const contactMessage = standardContactMessage(row);
   const contactUrl = buildWhatsAppUrl(row, contactMessage);
+  const src = optionalSourceLabel(row);
+  const cType = customerTypeLabel(row);
   const saveNotes = async () => {
     setSaving(true);
     try {
       await updateSubmission(row.id, { khaled_notes: notes });
       setSaved("تم حفظ الملاحظات");
+      onToast?.("تم حفظ الملاحظات ✓");
     } catch {
       setSaved("تعذر حفظ الملاحظات");
     } finally {
@@ -1227,7 +1981,7 @@ function RequestDrawer({ row, onClose }) {
     }
   };
   const remove = async () => {
-    if (!window.confirm(`حذف طلب ${displayName(row)} نهائيًا؟`)) return;
+    if (!window.confirm(`حذف طلب ${formatHonorificName(displayName(row))} نهائيًا؟`)) return;
     setDeleting(true);
     try {
       await deleteSubmission(row.id);
@@ -1242,7 +1996,7 @@ function RequestDrawer({ row, onClose }) {
       className="drawer-layer"
       role="dialog"
       aria-modal="true"
-      aria-label={`طلب ${displayName(row)}`}
+      aria-label={`طلب ${formatHonorificName(displayName(row))}`}
     >
       <button
         className="drawer-backdrop"
@@ -1253,7 +2007,7 @@ function RequestDrawer({ row, onClose }) {
         <header className="drawer-header">
           <div>
             <p>تفاصيل الطلب</p>
-            <h2>{displayName(row)}</h2>
+            <h2>{formatHonorificName(displayName(row))}</h2>
           </div>
           <button onClick={onClose} aria-label="إغلاق">
             <X />
@@ -1261,13 +2015,27 @@ function RequestDrawer({ row, onClose }) {
         </header>
         <div className="drawer-scroll">
           <div className="drawer-meta">
-            <StatusBadge row={row} />
+            <select
+              className="inline-status"
+              value={requestState(row)}
+              onChange={(e) => onStatusChange?.(row.id, e.target.value)}
+              aria-label={`تغيير حالة ${displayName(row)}`}
+            >
+              {requestStates.map((state) => (
+                <option key={state} value={state}>{stateLabels[state]}</option>
+              ))}
+            </select>
             <span>{formatDate(row, true)}</span>
-            <span>
-              {serviceRequestLabel(row)}
-            </span>
+            <span>{serviceRequestLabel(row)}</span>
+            {cType && <span>{cType}</span>}
             <span>الأولوية: {requestPriorityLabel(row)}</span>
-            <span>{row.source || "direct"}</span>
+            {src && <span>{src}</span>}
+          </div>
+          <div className="ws-actions-row">
+            {row.phone && <a className="ws-btn-wa" href={contactUrl} target="_blank" rel="noreferrer"><MessageCircle size={15} /> واتساب</a>}
+            <button type="button" className="ws-btn-soft" onClick={onCopy}><Copy size={15} /> نسخ الرسالة (أ.)</button>
+            {row.phone && <a className="ws-btn-soft" href={`tel:${row.phone}`} dir="ltr"><Phone size={15} /> اتصال</a>}
+            {row.email && <a className="ws-btn-soft" href={`mailto:${row.email}`} dir="ltr"><Mail size={15} /> بريد</a>}
           </div>
           <section className="request-type-editor" aria-labelledby="request-type-title">
             <div>
@@ -1313,25 +2081,13 @@ function RequestDrawer({ row, onClose }) {
               </button>}
             </section>
           )}
-          <div className="drawer-contact">
-            {row.phone && <a href={contactUrl} target="_blank" rel="noreferrer"><MessageCircle size={16} /> تواصل عبر WhatsApp</a>}
-            <a href={`tel:${row.phone}`} dir="ltr">
-              <Phone size={16} />
-              {row.phone}
-            </a>
-            {row.email && (
-              <a href={`mailto:${row.email}`} dir="ltr">
-                <Mail size={16} />
-                {row.email}
-              </a>
-            )}
-            <span>
-              {
-                contactOptions.find((x) => x.v === row.preferred_contact_method)
-                  ?.l
-              }
-            </span>
-          </div>
+          <details className="ws-msg-collapse">
+            <summary>
+              <span>معاينة رسالة التواصل المعتمدة (تبدأ بـ {formatHonorificName(displayName(row))})</span>
+              <span>عرض ▾</span>
+            </summary>
+            <pre>{contactMessage}</pre>
+          </details>
           <section className="review-panel legacy-review-fields">
             <label>
               <span>ملاحظات خالد</span>
@@ -1348,10 +2104,6 @@ function RequestDrawer({ row, onClose }) {
               </button>
               <button onClick={saveNotes} disabled={saving}><Save size={16} /> حفظ الملاحظات</button>
             </div>
-            <label>
-              <span>رسالة التواصل المعتمدة · لا يعدّلها التحليل</span>
-              <textarea rows="8" value={contactMessage} readOnly />
-            </label>
             {saved && <small className="save-state" role="status">{saved}</small>}
           </section>
           <button
