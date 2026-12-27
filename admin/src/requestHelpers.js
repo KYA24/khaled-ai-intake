@@ -14,9 +14,17 @@ export const stateLabels = {
   contacted: "تم التواصل معه",
   appointment_booked: "تم حجز موعد",
   consultation_delivered: "تم تقديم الاستشارة",
+  archived: "مؤرشف",
 };
 
 export const requestStates = Object.keys(stateLabels);
+
+export const ARCHIVE_REASON_PRESETS = [
+  "غير مناسب حاليًا",
+  "توقف التواصل",
+  "مكرر",
+  "تم الحل خارجيًا",
+];
 
 export const statusFilterOptions = [
   { value: "active", label: "النشطة" },
@@ -25,8 +33,26 @@ export const statusFilterOptions = [
   { value: "contacted", label: stateLabels.contacted },
   { value: "appointment_booked", label: stateLabels.appointment_booked },
   { value: "consultation_delivered", label: stateLabels.consultation_delivered },
+  { value: "archived", label: stateLabels.archived },
   { value: "all", label: "كل الطلبات" },
 ];
+
+export function buildArchivePayload(reason = "", nowIso = new Date().toISOString()) {
+  const cleanReason = String(reason || "").trim().slice(0, 300);
+  return {
+    status: "archived",
+    archive_reason: cleanReason,
+    archived_at: nowIso,
+  };
+}
+
+export function buildRestorePayload() {
+  return {
+    status: "new",
+    archive_reason: "",
+    archived_at: null,
+  };
+}
 
 export function isOlderThanTwoDays(timestamp) {
   const submitted = timestamp?.toDate?.();
@@ -45,7 +71,7 @@ export function requestState(row) {
 export function statusFilterMatches(row, filter) {
   const state = requestState(row);
   if (filter === "all") return true;
-  if (filter === "active") return state !== "consultation_delivered";
+  if (filter === "active") return state !== "consultation_delivered" && state !== "archived";
   return state === filter;
 }
 

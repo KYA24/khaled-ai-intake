@@ -292,7 +292,7 @@ function AdminApp() {
 
   const needsAttention = (row) => {
     const st = requestState(row);
-    return st !== "consultation_delivered" && (row.request_priority === "urgent" || st === "two_days_old");
+    return !["consultation_delivered", "archived"].includes(st) && (row.request_priority === "urgent" || st === "two_days_old");
   };
 
   const filtered = rows
@@ -330,6 +330,7 @@ function AdminApp() {
   const attentionRows = filtered.filter(needsAttention);
   const regularRows = filtered.filter((r) => !needsAttention(r));
   const summary = summarizeRequestStates(rows.map(requestState));
+  const activeCount = rows.filter((r) => statusFilterMatches(r, "active")).length;
   const urgentActiveCount = rows.filter(needsAttention).length;
   const hasActiveFilters = Boolean(
     queryText.trim() ||
@@ -370,7 +371,7 @@ function AdminApp() {
           <span className="ws-kpi-badge"><UsersRound size={18} /></span>
         </button>
         <button type="button" className={`ws-kpi ws-animate-in ${statusFilter === "active" && priorityFilter === "all" ? "is-active" : ""}`} onClick={() => { setStatusFilter("active"); setPriorityFilter("all"); }}>
-          <div><small>النشطة</small><strong>{summary.total - summary.completed}</strong></div>
+          <div><small>النشطة</small><strong>{activeCount}</strong></div>
           <span className="ws-kpi-badge"><CircleDashed size={18} /></span>
         </button>
         <button type="button" className={`ws-kpi ws-animate-in ${priorityFilter === "urgent" ? "is-active" : ""}`} onClick={() => { setStatusFilter("active"); setPriorityFilter("urgent"); }}>
@@ -545,10 +546,7 @@ function AdminApp() {
                 onStatusChange={changeStatus}
                 onCopy={copyMessage}
                 onToast={showToast}
-                onDeleted={() => {
-                  setFocusId(null);
-                  showToast("تم حذف الطلب");
-                }}
+                onArchived={() => setFocusId(null)}
               />
             )}
           </div>
