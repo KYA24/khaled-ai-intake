@@ -1,5 +1,9 @@
 {
   "name": "khaled-ai-intake-unified",
   "private": true,
-  "scripts": {"test":"npm --prefix admin test","build":"node scripts/build-hosting.mjs"}
+  "scripts": {
+    "test": "npm --prefix admin test",
+    "build": "node scripts/build-hosting.mjs",
+    "deploy:hosting": "node scripts/deploy-hosting.mjs"
+  }
 }

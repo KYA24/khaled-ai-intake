@@ -6,6 +6,16 @@
 
 Run `npm ci --prefix customer` and `npm ci --prefix admin`. Configure each app from its own `.env.example` with approved values stored locally. Then run `npm test` and `npm run build` in the root. The output is `dist-hosting/`, with both entry pages. A collision between different assets fails the build; the previous output is not replaced until the new build is ready.
 
-Preview using the Firebase Hosting emulator from the root. Before switching production, disable the old automatic Hosting deployment in the customer repository, preserve the current release for rollback, and validate real customer submission, tracking, and Studio. Do not deploy the nested apps individually. Use the live Firestore rules as the baseline for intentional, separate rules changes. `admin/DEPLOYMENT.md` documents the prior admin-only release process.
+## Production Hosting
+
+The canonical branch is `main` in `KYA24/khaled-ai-intake`. Use Node 24, npm, and a signed-in Firebase CLI with access to `khaled-ai-intake`. From a clean, up-to-date checkout of `main`, run:
+
+```sh
+npm run deploy:hosting
+```
+
+This installs both lockfiles, audits dependencies, runs tests, builds both apps, and deploys Hosting only. Verify the customer and admin routes after deployment; if needed, roll back to the previous Hosting release in Firebase Console. Preview locally with the Firebase Hosting emulator using the root configuration. The retired customer repository's GitHub Actions stay disabled. A push to GitHub does not deploy.
+
+Do not deploy either nested app individually. Firestore rules and the Luna bridge are separate release surfaces; use live Firestore rules as the baseline for intentional, separately tested rules changes. See `admin/DEPLOYMENT.md` for admin-specific notes.
 
 The Studio generator stays off. Approved ideas are added in the UI. Request analysis uses the independent Luna High bridge.

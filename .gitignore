@@ -6,3 +6,8 @@ firebase-debug.log
 
 /dist-hosting/
 /.hosting-stage-*/
+
+# Deployment settings remain local (templates are tracked).
+.env
+.env.*
+!.env.example
