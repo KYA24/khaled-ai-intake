@@ -30,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  ADMIN_EMAIL,
   deleteSubmission,
   onAdminAuth,
   recordAIUsageEvent,
@@ -67,7 +68,7 @@ import { AI_REVIEW_VERSION, aiTypeSuggestion, requestAIHash, requestAIInput } fr
 import { summarizeRequestStates } from "./requestMetrics";
 
 const ContentStudio = lazy(() => import("./ContentStudio"));
-const OWNER_EMAIL = "k.alateeq.cis@gmail.com";
+const OWNER_EMAIL = ADMIN_EMAIL;
 const PORTFOLIO_URL = import.meta.env.VITE_PORTFOLIO_URL || "https://khaled-alateeq.netlify.app";
 const LIVE_REPORT_JSON_SCHEMA_TEXT = JSON.stringify(LIVE_REPORT_JSON_SCHEMA, null, 2);
 const initial = {

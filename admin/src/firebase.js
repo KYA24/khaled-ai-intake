@@ -1,5 +1,6 @@
 import { initializeApp } from "firebase/app";
 import {
+  connectAuthEmulator,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
@@ -8,9 +9,11 @@ import {
 } from "firebase/auth";
 import {
   collection,
+  connectFirestoreEmulator,
   deleteDoc,
   doc,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   orderBy,
@@ -24,6 +27,7 @@ import {
 import { getAnalytics, isSupported, logEvent } from "firebase/analytics";
 import { feedbackLabels, filmingPlan } from "./contentStudio";
 import { buildIntakePayload } from "./intakeSubmission";
+import { resolveEmulatorConfig } from "./qaEmulator";
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -33,10 +37,23 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
+const emulatorConfig = resolveEmulatorConfig(
+  import.meta.env,
+  typeof window !== "undefined" ? window.location.hostname : "",
+);
 const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId),
   app = configured ? initializeApp(firebaseConfig) : null,
   auth = app ? getAuth(app) : null,
-  db = app ? getFirestore(app) : null;
+  db = app
+    ? emulatorConfig.active
+      ? initializeFirestore(app, { experimentalForceLongPolling: true })
+      : getFirestore(app)
+    : null;
+if (emulatorConfig.active && auth && db) {
+  connectAuthEmulator(auth, emulatorConfig.authUrl, { disableWarnings: true });
+  connectFirestoreEmulator(db, emulatorConfig.firestoreHost, emulatorConfig.firestorePort);
+}
+export const ADMIN_EMAIL = emulatorConfig.adminEmail;
 export { auth };
 let analyticsPromise;
 const field = (value) => {
@@ -98,7 +115,7 @@ export async function recordAnalyticsEvent(event) {
   });
 }
 async function browserAnalytics() {
-  if (!app || !firebaseConfig.measurementId) return null;
+  if (emulatorConfig.active || !app || !firebaseConfig.measurementId) return null;
   analyticsPromise ||= isSupported().then((supported) =>
     supported ? getAnalytics(app) : null,
   );
@@ -119,7 +136,7 @@ export async function signInAdmin() {
   if (!auth) throw new Error("Firebase غير مهيأ");
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({
-    login_hint: "k.alateeq.cis@gmail.com",
+    login_hint: ADMIN_EMAIL,
     prompt: "select_account",
   });
   return signInWithPopup(auth, provider);

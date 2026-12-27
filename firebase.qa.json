@@ -1,0 +1,44 @@
+{
+  "firestore": {
+    "rules": "scripts/qa/.generated-firestore.qa.rules"
+  },
+  "hosting": {
+    "public": "dist-qa",
+    "ignore": [
+      "firebase.qa.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/admin",
+        "destination": "/admin-shell.html"
+      },
+      {
+        "source": "/admin/**",
+        "destination": "/admin-shell.html"
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  },
+  "emulators": {
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 9099
+    },
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8080
+    },
+    "hosting": {
+      "host": "127.0.0.1",
+      "port": 5050
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}

@@ -3,9 +3,12 @@ dist/
 .env.local
 .firebase/
 firebase-debug.log
+firestore-debug.log
 
 /dist-hosting/
+/dist-qa/
 /.hosting-stage-*/
+/scripts/qa/.generated-firestore.qa.rules
 
 # Deployment settings remain local (templates are tracked).
 .env
