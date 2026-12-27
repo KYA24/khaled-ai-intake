@@ -73,7 +73,7 @@ service cloud.firestore {
       allow read: if isOwner();
       allow update, delete: if false;
       allow create: if request.resource.data.keys().hasOnly(['event_name','session_id','customer_type','service_type','form_step','source','created_at'])
-        && request.resource.data.event_name in ['form_view','customer_type_selected','service_type_selected','description_mode_selected','request_started','contact_step_reached','generate_lead']
+        && request.resource.data.event_name in ['form_view','customer_type_selected','service_type_selected','description_mode_selected','request_started','contact_step_reached','generate_lead','site_visit','site_home','site_library','site_skill_detail','site_skill_download','site_testimonials','site_request_open','site_request_type','site_request_scope','site_request_details','site_request_attempt','site_request_sent']
         && request.resource.data.session_id is string
         && request.resource.data.session_id.size() >= 20
         && request.resource.data.session_id.size() <= 80

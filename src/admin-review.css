@@ -1,5 +1,9 @@
 :root {
   --admin-purple: #146c51;
+  --admin-accent-soft: #e6f0e9;
+  --admin-accent-light: #a5f1cf;
+  --admin-tint: #f4f8f4;
+  --admin-accent-hover: #204536;
   --admin-purple-dark: #14221c;
   --admin-bg: #f3f4ef;
   --admin-card: #fff;

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ChevronDown, Clapperboard, Quote } from "lucide-react";
 import { hookReferences } from "./saudiHookReferences";
+import { scriptFields, studioScriptFields } from "./studioScript";
 
 const numberFormat = new Intl.NumberFormat("ar-SA");
 const referenceTopics = [
@@ -16,11 +17,10 @@ const scriptSections = [
   { title: "الوفاء بوعد الهوك", speech: "payoffSpeech", visual: "payoffVisual",
     hint: "وضّح كيف طلعت النتيجة واختم بالشيء اللي وعدت فيه." },
 ];
-const scriptFields = scriptSections.flatMap(({ speech, visual }) => [speech, visual]);
 
 export default function StudioProduction({ review, idea, onSave, children }) {
   const work = review.work ?? {};
-  const pinned = work.pinnedHook ?? "";
+  const pinned = typeof work.pinnedHook === "string" ? work.pinnedHook : "";
   const script = work.script;
   const [hookEdit, setHookEdit] = useState(null);
   const [scriptEdit, setScriptEdit] = useState(null);
@@ -28,16 +28,14 @@ export default function StudioProduction({ review, idea, onSave, children }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const hook = hookEdit?.text ?? pinned;
-  const draft = scriptEdit?.draft ?? script ?? {
-    proofSpeech: "", proofVisual: idea?.firstShot ?? "", payoffSpeech: "", payoffVisual: "",
-  };
+  const draft = studioScriptFields(scriptEdit?.draft ?? script, script ? "" : idea?.firstShot);
   const stale = Boolean(script && script.basedOn !== pinned);
   const status = !pinned ? "يحتاج هوك" : script?.ready && !stale ? "جاهز للتصوير" : "مسودة سكربت";
   const examples = [...new Set([review.hook, ...(idea?.hooks ?? [])].filter(Boolean))].slice(0, 2);
   const subject = [review.title, review.reason].join(" ");
   const references = hookReferences.map((source, index) => ({
     source,
-    score: (source.id === idea?.hookSourceId ? 2 : 0) + Number(referenceTopics[index].test(subject)),
+    score: (source.id === idea?.hookSourceId ? 2 : 0) + Number(Boolean(referenceTopics[index]?.test(subject))),
   })).sort((a, b) => b.score - a.score || b.source.views - a.source.views).slice(0, 2);
 
   async function save(change, expected, onSuccess) {

@@ -22,7 +22,7 @@ import {
   where,
 } from "firebase/firestore";
 import { getAnalytics, isSupported, logEvent } from "firebase/analytics";
-import { feedbackLabels, filmingPlan, studioRunnerAvailable } from "./contentStudio";
+import { feedbackLabels, filmingPlan } from "./contentStudio";
 import { buildIntakePayload } from "./intakeSubmission";
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -265,21 +265,6 @@ export function subscribeContentStudio(next, error) {
   return onSnapshot(doc(db, "content_studio", "current"), (snapshot) => next(snapshot.data() ?? {}), error);
 }
 
-export async function requestContentStudioBatch(mode) {
-  if (!db) throw new Error("firebase-not-configured");
-  const ref = doc(db, "content_studio", "current");
-  const id = crypto.randomUUID();
-  return runTransaction(db, async (transaction) => {
-    const current = (await transaction.get(ref)).data();
-    if (["queued", "running"].includes(current?.job?.status)) return current.job.id;
-    if (!studioRunnerAvailable(current?.runner)) throw new Error("content-studio-not-ready");
-    if (mode === "hooks" && !current?.batch) throw new Error("content-studio-not-ready");
-    transaction.set(ref, { job: { id, status: "queued", requestedAt: serverTimestamp(), ...(mode === "hooks" && { mode }) } }, { mergeFields: ["job"] });
-    return id;
-  });
-}
-
-
 export function subscribeStudioReviews(field, value, next, error) {
   if (!db) {
     error(new Error("firebase-not-configured"));
@@ -304,6 +289,14 @@ export function saveStudioReview({ batchId, index, idea, example, evidence }, de
       transaction.set(ref, { batchId, index, title: idea.title, reason: idea.reason, evidence, ...review, ...plan });
     }
   });
+}
+
+export function saveApprovedStudioIdea(entry) {
+  if (!db) throw new Error("firebase-not-configured");
+  const ref = doc(db, "content_studio_reviews", `${entry.batchId}-0`);
+  // The form keeps the same random ID when retrying identical input.
+  // Merge preserves any work on that record and avoids a Firestore read.
+  return setDoc(ref, { ...entry, updatedAt: serverTimestamp() }, { merge: true });
 }
 
 export function updateStudioReview(id, decision, hookRating, note) {

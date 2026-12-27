@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { Box, Button, ChakraProvider, createSystem, defaultConfig, defineConfig } from "@chakra-ui/react";
-import { ArrowDownLeft, BarChart3, CalendarDays, ChevronDown, Copy, Film, Lightbulb, Quote, RefreshCw, Sparkles } from "lucide-react";
-import { requestContentStudioBatch, saveStudioReview, saveStudioWork, subscribeContentStudio, subscribeStudioReviews, updateStudioReview } from "./firebase";
+import { ArrowDownLeft, BarChart3, CalendarDays, ChevronDown, Copy, Film, Lightbulb, Quote, Plus } from "lucide-react";
+import { saveApprovedStudioIdea, saveStudioReview, saveStudioWork, subscribeContentStudio, subscribeStudioReviews, updateStudioReview } from "./firebase";
 import {
-  feedbackLabels, filmingPlan, sourceLabels, studioDate, studioRunnerAvailable, validTikTokLink, validateContentBatch,
+  feedbackLabels, filmingPlan, sourceLabels, studioDate, validTikTokLink, validateContentBatch,
 } from "./contentStudio";
 import { audienceSignals } from "./studioAudience";
 import { hookReferences } from "./saudiHookReferences";
 import hookCovers from "./saudiHookCovers.json";
 import StudioProduction from "./StudioProduction";
+import StudioApprovalForm from "./StudioApprovalForm";
 import "./content-studio.css";
 
 const theme = createSystem(defaultConfig, defineConfig({
@@ -19,9 +20,9 @@ const theme = createSystem(defaultConfig, defineConfig({
   theme: {
     tokens: {
       colors: {
-        navy: { value: "#0d1524" },
-        paper: { value: "#f4f1e9" },
-        gold: { value: "#f0cf8e" },
+        navy: { value: "var(--admin-text)" },
+        paper: { value: "var(--admin-bg)" },
+        gold: { value: "var(--admin-accent-light)" },
       },
     },
   },
@@ -31,15 +32,7 @@ const dateFormat = new Intl.DateTimeFormat("ar-SA", {
   calendar: "gregory", timeZone: "Asia/Riyadh", dateStyle: "medium",
 });
 const numberFormat = new Intl.NumberFormat("ar-SA");
-const errorMessages = {
-  quota: "وقفت الدفعة بسبب حصة Codex. جرّب بعد تجددها.",
-  "data-unavailable": "ما قدرنا نجيب بيانات كافية من TikTok. تقدر تعيد المحاولة.",
-  "provider-credit": "رصيد Treg ما يكفي لدفعة جديدة.",
-  "account-unavailable": "تعذّر تشغيل Codex على حسابك الشخصي. ما استخدمنا حسابًا بديلًا.",
-  "worker-lost": "ما اكتملت الدفعة بعد انقطاع الاتصال. تقدر تعيد المحاولة.",
-};
-
-const firestoreStudio = { requestContentStudioBatch, saveStudioReview, saveStudioWork, subscribeContentStudio, subscribeStudioReviews, updateStudioReview };
+const firestoreStudio = { saveApprovedStudioIdea, saveStudioReview, saveStudioWork, subscribeContentStudio, subscribeStudioReviews, updateStudioReview };
 export default function ContentStudio({ header, studio = firestoreStudio }) {
   return <ChakraProvider value={theme}><StudioWorkspace header={header} studio={studio} /></ChakraProvider>;
 }
@@ -47,13 +40,12 @@ export default function ContentStudio({ header, studio = firestoreStudio }) {
 function StudioWorkspace({ header, studio }) {
   const [state, setState] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
   const [readError, setReadError] = useState(false);
-  const [actionError, setActionError] = useState("");
-  const [now, setNow] = useState(Date.now);
   const [reviews, setReviews] = useState([]);
   const [vault, setVault] = useState([]);
-  const [view, setView] = useState("ideas");
+  const [view, setView] = useState("vault");
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState("");
   const [reviewError, setReviewError] = useState(false);
   const batchId = state?.batch?.id;
 
@@ -64,31 +56,9 @@ function StudioWorkspace({ header, studio }) {
   }, [batchId, studio]);
 
   useEffect(() => studio.subscribeContentStudio(
-    (value) => { setState(value); setLoading(false); setReadError(false); setNow(Date.now()); },
+    (value) => { setState(value); setLoading(false); setReadError(false); },
     () => { setReadError(true); setLoading(false); },
   ), [studio]);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  async function generate(mode) {
-    setSending(mode);
-    setActionError("");
-    try {
-      await studio.requestContentStudioBatch(mode);
-    } catch (error) {
-      setActionError(error.message === "content-studio-not-ready"
-        ? "التوليد غير متاح الآن. ما انرسل طلب جديد."
-        : "تعذّر إرسال الطلب. جرّب مرة ثانية.");
-    } finally {
-      setSending(false);
-    }
-  }
-
-  const job = state?.job;
-  const active = sending || ["queued", "running"].includes(job?.status);
-  const ready = studioRunnerAvailable(state?.runner, now);
   const createdAt = studioDate(state?.batch?.createdAt);
   const batch = readBatch(state?.batch);
   const sources = batch?.sources ?? [];
@@ -98,23 +68,6 @@ function StudioWorkspace({ header, studio }) {
     ...hookReferences.map((source) => [source.url, hookCovers[source.id]]),
     ...sources.filter((source) => source.coverUrl).map((source) => [source.url, source.coverUrl]),
   ]);
-  const hookBusy = active && (sending === "hooks" || job?.mode === "hooks");
-  const canGenerate = !loading && !active && ready && !readError;
-
-  function describeStatus() {
-    if (actionError) return actionError;
-    if (readError) return "تعذّر تحميل الاستوديو. حدّث الصفحة وحاول مرة ثانية.";
-    if (loading) return "جارٍ تحميل آخر دفعة…";
-    if (job?.status === "queued") return "الطلب في الانتظار. تقدر تترك الصفحة وترجع لها.";
-    if (job?.status === "running") return hookBusy ? "جارٍ إعادة توليد الهوكات… الأفكار الحالية محفوظة." : "جارٍ تجهيز الأفكار الخمس…";
-    if (job?.status === "failed" && job.error === "quota" && ready) return "رجعت حصة Codex. تقدر تطلب دفعة جديدة.";
-    if (job?.status === "failed") return errorMessages[job.error] || "ما اكتملت الدفعة. تقدر تعيد المحاولة.";
-    if (state?.runner?.status === "quota") return "التوليد متوقف لين تتجدد حصة Codex.";
-    if (!ready) return "التوليد غير متاح الآن.";
-    return "";
-  }
-
-  const status = describeStatus();
   return (
     <Box className="content-studio" dir="rtl" lang="ar">
       {header}
@@ -124,18 +77,20 @@ function StudioWorkspace({ header, studio }) {
             <h1>استوديو المحتوى</h1>
             <p>وش يتكرر عند جمهورك، وش يستاهل تصوّر، وكيف تفتتح المقطع.</p>
           </div>
-          <Button className="studio-generate" unstyled type="button" disabled={!canGenerate} onClick={() => generate("batch")}>
-            <Sparkles size={15} aria-hidden="true" />
-            {active && !hookBusy ? "جارٍ تجهيز الأفكار" : "طلّع لي ٥ أفكار"}
+          <Button className="studio-generate" unstyled type="button" disabled={adding || reviewError}
+            onClick={() => { setAdding(true); setNotice(""); }}>
+            <Plus size={16} aria-hidden="true" /> إضافة فكرة معتمدة
           </Button>
         </header>
 
-        {status && <p className="studio-status" role={readError || actionError ? "alert" : "status"}>
-          {status}{batch && job?.status === "failed" ? " آخر دفعة محفوظة تحت." : ""}
-        </p>}
+        {notice && <p className="studio-status" role="status">{notice}</p>}
+        {adding && <StudioApprovalForm onSave={studio.saveApprovedStudioIdea}
+          onCancel={() => setAdding(false)} onSaved={() => {
+            setAdding(false); setView("vault"); setNotice("انحفظت الفكرة في المحتوى الجاي.");
+          }} />}
 
         <nav className="studio-editor-tabs" aria-label="عرض الاستوديو">
-          <button type="button" aria-pressed={view === "ideas"} onClick={() => setView("ideas")}><Lightbulb size={16} aria-hidden="true" /> الاقتراحات</button>
+          <button type="button" aria-pressed={view === "ideas"} onClick={() => setView("ideas")}><Lightbulb size={16} aria-hidden="true" /> الدفعات السابقة</button>
           <button type="button" aria-pressed={view === "vault"} onClick={() => setView("vault")}><CalendarDays size={16} aria-hidden="true" /> المحتوى الجاي{vault.length ? ` · ${numberFormat.format(vault.length)}` : ""}</button>
         </nav>
         {reviewError && <p className="studio-status" role="alert">تعذّر تحميل التقييمات. حدّث الصفحة وحاول مرة ثانية.</p>}
@@ -150,7 +105,7 @@ function StudioWorkspace({ header, studio }) {
                 studio.updateStudioReview(review.id, decision, review.hookRating ?? "", note)} />
             </details>
           </StudioProduction>)}</div>
-            : <p className="studio-empty studio-empty-main">أي فكرة تختار «نعتمد» بتطلع هنا مع خطة تصويرها.</p>}
+            : <p className="studio-empty studio-empty-main">ما فيه أفكار معتمدة محفوظة. استخدم «إضافة فكرة معتمدة» بعد ما تعتمدها في النقاش.</p>}
         </section> : <div className="studio-grid">
           <section className="studio-ideas" aria-labelledby="studio-ideas-title">
             <div className="studio-section-heading">
@@ -164,17 +119,13 @@ function StudioWorkspace({ header, studio }) {
             </div> : <div className="studio-empty studio-empty-main">
               <Lightbulb size={22} aria-hidden="true" />
               <h3>{loading ? "جارٍ التحميل" : "ما فيه أفكار محفوظة للحين"}</h3>
-              {!loading && !readError && <p>{ready && !active
-                ? "اضغط زر التوليد عشان تطلع لك خمس أفكار وهوكات جاهزة للمقارنة."
-                : "أول دفعة مكتملة تظهر هنا."}</p>}
+              {!loading && <p>{readError ? "تعذّر تحميل الدفعات السابقة." : "أي دفعة سابقة محفوظة تظهر هنا."}</p>}
             </div>}
           </section>
 
-          <aside className="studio-aside" aria-label="إشارات الجمهور ومختبر الهوكات">
+          <aside className="studio-aside" aria-label="إشارات الجمهور">
             {batch && <StudioCharts audience={audience} reviews={reviews} total={batch.ideas.length} />}
             <AudienceNotes audience={audience} covers={covers} />
-            <HookExamples canGenerate={canGenerate && Boolean(batch)}
-              busy={hookBusy} onRegenerate={() => generate("hooks")} />
           </aside>
         </div>}
       </main>
@@ -231,19 +182,6 @@ function AudienceNotes({ audience, covers }) {
         </li>)}
     </ul>
     {!audience.recurring.length && !audience.strong.length && <p className="studio-empty">العينة الحالية ما فيها طلب متكرر أو تعليق مفيد بتفاعل واضح.</p>}
-  </section>;
-}
-
-function HookExamples({ canGenerate, busy, onRegenerate }) {
-
-  return <section className="studio-hook-lab" aria-labelledby="studio-hooks-label">
-    <div className="studio-section-heading">
-      <h2 id="studio-hooks-label"><Quote size={17} /> مختبر الهوكات</h2>
-      <button type="button" className="studio-text-button" disabled={!canGenerate} onClick={onRegenerate}>
-        <RefreshCw size={14} aria-hidden="true" />{busy ? "جارٍ التوليد…" : "أعد توليد الهوكات"}
-      </button>
-    </div>
-
   </section>;
 }
 

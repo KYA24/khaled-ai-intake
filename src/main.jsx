@@ -38,7 +38,6 @@ import {
   submitIntake,
   subscribeAnalyticsEvents,
   subscribeAIUsageEvents,
-  subscribeWeeklyHelpSettings,
   subscribeSubmissions,
   updateSubmission,
   saveLiveSession,
@@ -53,7 +52,9 @@ import "./motion.css";
 import "./intro-hold.css";
 import "./admin-review.css";
 import "./admin-analytics.css";
+import "./admin-navigation.css";
 import { focusTimeline } from "./analyticsTimeline";
+import { summarizeJourney } from "./journeyAnalytics";
 import { analyzeRequest, draftAIConfigured } from "./draftAI";
 import "./premium-intake.css";
 import "./intake-refinement.css";
@@ -62,13 +63,12 @@ import { CONTENT_STUDIO_PATH } from "./contentStudio";
 // import WeeklySupportSection from "./WeeklySupportSection"; // مخفي بناءً على طلب المستخدم
 import "./weekly-support.css";
 import { REQUEST_TYPE_OPTIONS, serviceDurationFor } from "./requestClassification";
-import { AI_REVIEW_VERSION, aiTypeSuggestion, needsRequestAnalysis, requestAIHash, requestAIInput } from "./requestAI";
+import { AI_REVIEW_VERSION, aiTypeSuggestion, requestAIHash, requestAIInput } from "./requestAI";
 import { summarizeRequestStates } from "./requestMetrics";
 
 const ContentStudio = lazy(() => import("./ContentStudio"));
 const OWNER_EMAIL = "k.alateeq.cis@gmail.com";
 const PORTFOLIO_URL = import.meta.env.VITE_PORTFOLIO_URL || "https://khaled-alateeq.netlify.app";
-const BOOKING_URL = import.meta.env.VITE_BOOKING_URL || "";
 const LIVE_REPORT_JSON_SCHEMA_TEXT = JSON.stringify(LIVE_REPORT_JSON_SCHEMA, null, 2);
 const initial = {
   full_name: "",
@@ -148,322 +148,6 @@ function App() {
   );
 }
 
-function LegacyIntakeApp() {
-  const [intro, setIntro] = useState(true),
-    [step, setStep] = useState(1),
-    [data, setData] = useState(initial),
-    [errors, setErrors] = useState({}),
-    [sending, setSending] = useState(false),
-    [done, setDone] = useState(false),
-    [failed, setFailed] = useState("");
-  const panel = useRef(null),
-    total = 4;
-  useEffect(() => {
-    const t = setTimeout(() => setIntro(false), 7650);
-    return () => clearTimeout(t);
-  }, []);
-  useEffect(() => {
-    if (!intro)
-      setTimeout(
-        () =>
-          panel.current?.querySelector("input,textarea,button.choice")?.focus(),
-        350,
-      );
-  }, [step, intro]);
-  const set = (k, v) => {
-    setData((d) => ({ ...d, [k]: v }));
-    setErrors((e) => ({ ...e, [k]: "" }));
-    setFailed("");
-  };
-  const validate = () => {
-    const e = {};
-    if (step === 1 && !data.customer_type)
-      e.customer_type = "اختر واحد من الخيارين";
-    if (step === 2 && data.ai_need.trim().length < 15)
-      e.ai_need = "اكتب المشكلة بشكل أوضح، حتى لو بس بجملة";
-    if (step === 3 && data.full_name.trim().length < 3)
-      e.full_name = "اكتب اسمك الكامل";
-    if (step === 4) {
-      const digits = data.phone.replace(/\D/g, "");
-      if (digits.length < 9 || digits.length > 15)
-        e.phone = "تأكد من رقم الجوال ورمز الدولة";
-      if (
-        (data.preferred_contact_method === "email" || data.wants_quick_reply) &&
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)
-      )
-        e.email = "اكتب بريد إلكتروني صحيح";
-    }
-    setErrors(e);
-    return !Object.keys(e).length;
-  };
-  const next = () => {
-    setFailed("");
-    if (validate()) setStep((s) => Math.min(total, s + 1));
-  };
-  const back = () => {
-    setErrors({});
-    setFailed("");
-    setStep((s) => Math.max(1, s - 1));
-  };
-  const addSuggestion = (item) =>
-    set(
-      "ai_need",
-      data.ai_need.trim() ? `${data.ai_need.trim()}، ${item}` : item,
-    );
-  const submit = async () => {
-    if (step !== total) return;
-    if (!validate()) return;
-    setSending(true);
-    setFailed("");
-    try {
-      await submitIntake({
-        ...data,
-        phone: data.phone.trim(),
-        email: data.email.trim().toLowerCase(),
-        ai_need: data.ai_need.trim(),
-        full_name: data.full_name.trim(),
-      });
-      setDone(true);
-    } catch (err) {
-      console.error(err);
-      setFailed("ما وصل الطلب. تأكد من اتصالك وجرّب مرة ثانية.");
-    } finally {
-      setSending(false);
-    }
-  };
-  if (intro) return <Intro />;
-  if (done) return <Success data={data} />;
-  return (
-    <main className="shell">
-      <div className="ambient-glow" aria-hidden="true" />
-      <header>
-        <div className="brand">
-          <span className="brand-mark">
-            <Sparkles size={16} />
-          </span>
-          <span>AI · WORKFLOW</span>
-        </div>
-        <span className="count">
-          {step} من {total}
-        </span>
-      </header>
-      <div className="progress">
-        <span style={{ width: `${(step * 100) / total}%` }} />
-      </div>
-      <form
-        onSubmit={(event) => event.preventDefault()}
-        onInput={triggerTypingFx}
-        noValidate
-      >
-        <section key={step} className="step" ref={panel}>
-          {step === 1 && (
-            <>
-              <p className="eyebrow">خلّنا نبدأ من وضعك</p>
-              <h1>بتوظّف الذكاء الاصطناعي لك، أو ضمن جهة؟</h1>
-              <p className="helper top-helper">
-                عشان تكون المقترحات أقرب لطبيعة شغلك.
-              </p>
-              <div className="choices two">
-                <Choice
-                  icon={UserRound}
-                  selected={data.customer_type === "individual"}
-                  onClick={() => set("customer_type", "individual")}
-                >
-                  فرد
-                </Choice>
-                <Choice
-                  icon={Building2}
-                  selected={data.customer_type === "organization"}
-                  onClick={() => set("customer_type", "organization")}
-                >
-                  جهة / فريق
-                </Choice>
-              </div>
-              {errors.customer_type && (
-                <small className="group-error">{errors.customer_type}</small>
-              )}
-              {data.customer_type === "organization" && (
-                <div className="reveal">
-                  <Field
-                    label="اسم الجهة (اختياري)"
-                    name="organization_name"
-                    autoComplete="organization"
-                    value={data.organization_name}
-                    onChange={(e) => set("organization_name", e.target.value)}
-                  />
-                </div>
-              )}
-            </>
-          )}
-          {step === 2 && (
-            <>
-              <p className="eyebrow">نبدأ من المشكلة</p>
-              <h1>وش أكثر شيء يستهلك وقتك أو يعطّلك في الشغل؟</h1>
-              <p className="helper">
-                اكتبها بطريقتك، حتى لو كانت بسيطة. المهم نعرف وين يروح وقتك.
-              </p>
-              <div className="suggestion-block">
-                <span className="suggestion-title">مقترحات تساعدك تبدأ</span>
-                <div className="chips">
-                  {suggestions.map((item) => (
-                    <button
-                      type="button"
-                      key={item}
-                      onClick={() => addSuggestion(item)}
-                    >
-                      + {item}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <label className="field textarea">
-                <span>المشكلة أو المهمة</span>
-                <textarea
-                  name="ai_need"
-                  rows="6"
-                  placeholder="مثال: كل أسبوع أجمع بيانات من أكثر من ملف وأرتبها يدويًا في تقرير."
-                  value={data.ai_need}
-                  onChange={(e) => set("ai_need", e.target.value)}
-                  aria-invalid={Boolean(errors.ai_need)}
-                />
-                {errors.ai_need && <small>{errors.ai_need}</small>}
-                <em>كل ما كنت محدد، كانت مراجعتنا أدق.</em>
-              </label>
-            </>
-          )}
-          {step === 3 && (
-            <>
-              <p className="eyebrow">عرفنا المشكلة</p>
-              <h1>طيب، وش اسمك؟</h1>
-              <p className="helper top-helper">
-                عشان أكلمك باسمك لما أراجع احتياجك.
-              </p>
-              <Field
-                label="الاسم الكامل"
-                name="full_name"
-                autoComplete="name"
-                value={data.full_name}
-                onChange={(e) => set("full_name", e.target.value)}
-                error={errors.full_name}
-              />
-            </>
-          )}
-          {step === 4 && (
-            <>
-              <p className="eyebrow">آخر خطوة</p>
-              <h1>وين تحب نتواصل معك؟</h1>
-              <div className="stack">
-                <Field
-                  label="رقم الجوال"
-                  name="phone"
-                  type="tel"
-                  dir="ltr"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  value={data.phone}
-                  onChange={(e) => set("phone", e.target.value)}
-                  error={errors.phone}
-                />
-                <div>
-                  <span className="field-label">الطريقة الأنسب</span>
-                  <div className="choices contact">
-                    {contactOptions.map(({ v, l, I }) => (
-                      <Choice
-                        key={v}
-                        icon={I}
-                        selected={data.preferred_contact_method === v}
-                        onClick={() => set("preferred_contact_method", v)}
-                      >
-                        {l}
-                      </Choice>
-                    ))}
-                  </div>
-                </div>
-                <label
-                  className={`quick-card ${data.wants_quick_reply ? "selected" : ""}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={data.wants_quick_reply}
-                    onChange={(e) => set("wants_quick_reply", e.target.checked)}
-                  />
-                  <span className="quick-check">
-                    {data.wants_quick_reply && <Check size={15} />}
-                  </span>
-                  <span>
-                    <strong>أبي أنضم لقائمة العملاء الأوائل</strong>
-                    <small>
-                      خالد يراجع الطلبات ويختار الحالات الأنسب للتجربة المجانية.
-                    </small>
-                  </span>
-                </label>
-                {(data.wants_quick_reply ||
-                  data.preferred_contact_method === "email") && (
-                  <div className="reveal">
-                    <Field
-                      label="البريد الإلكتروني"
-                      name="email"
-                      type="email"
-                      dir="ltr"
-                      inputMode="email"
-                      autoComplete="email"
-                      placeholder="name@example.com"
-                      value={data.email}
-                      onChange={(e) => set("email", e.target.value)}
-                      error={errors.email}
-                    />
-                    {data.wants_quick_reply && (
-                      <p className="early-note">
-                        <Sparkles size={15} /> التسجيل لا يعني الاختيار
-                        تلقائيًا.
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </section>
-        {failed && (
-          <div className="submit-error" role="alert">
-            {failed}
-          </div>
-        )}
-        <footer>
-          {step > 1 ? (
-            <button type="button" className="back" onClick={back}>
-              <ArrowRight size={18} /> رجوع
-            </button>
-          ) : (
-            <span />
-          )}
-          <button
-            type="button"
-            className="primary"
-            onClick={step === total ? submit : next}
-            disabled={sending}
-          >
-            {sending ? (
-              <>
-                <span className="spinner" />
-                جاري الإرسال
-              </>
-            ) : step === total ? (
-              <>
-                إرسال الطلب <ArrowLeft size={18} />
-              </>
-            ) : (
-              <>
-                التالي <ArrowLeft size={18} />
-              </>
-            )}
-          </button>
-        </footer>
-      </form>
-      <p className="privacy">بياناتك لفهم احتياجك والتواصل معك فقط.</p>
-    </main>
-  );
-}
 function IntakeApp() {
   const [intro, setIntro] = useState(true), [step, setStep] = useState(1), [data, setData] = useState(initial), [showConsultation, setShowConsultation] = useState(false), [errors, setErrors] = useState({}), [sending, setSending] = useState(false), [done, setDone] = useState(false), [failed, setFailed] = useState("");
   const panel = useRef(null), total = 5;
@@ -604,11 +288,7 @@ function AdminApp() {
     [analyticsEvents, setAnalyticsEvents] = useState([]),
     [analyticsError, setAnalyticsError] = useState(""),
     [aiUsageEvents, setAIUsageEvents] = useState([]),
-    [aiUsageError, setAIUsageError] = useState(""),
-    [weeklySettings, setWeeklySettings] = useState(undefined);
-  const analysisInFlight = useRef(new Set());
-  const analysisAttempted = useRef(new Set());
-  const analysisCircuitOpen = useRef(false);
+    [aiUsageError, setAIUsageError] = useState("");
   useEffect(() => {
     document.title = "طلبات خالد · AI Workflow";
     const manifest = document.createElement("link");
@@ -677,46 +357,6 @@ function AdminApp() {
       return subscribeAnalyticsEvents(setAnalyticsEvents, (e) => setAnalyticsError(e.message));
     return subscribeSubmissions(setRows, (e) => setDataError(e.message));
   }, [auth.user]);
-  useEffect(() => {
-    if (auth.user?.email !== OWNER_EMAIL || window.location.pathname !== "/admin") return;
-    return subscribeWeeklyHelpSettings(setWeeklySettings, () => setWeeklySettings(null));
-  }, [auth.user]);
-  useEffect(() => {
-    if (auth.user?.email !== OWNER_EMAIL || !draftAIConfigured || weeklySettings === undefined || !rows.length || analysisInFlight.current.size > 0 || analysisCircuitOpen.current) return;
-    const settings = { ...(weeklySettings || { free_mode: true, free_trial_ends_on: "" }), bookingUrl: BOOKING_URL };
-    const candidate = rows.find((row) => {
-      const input = requestAIInput(row, settings);
-      const hash = requestAIHash(input);
-      return needsRequestAnalysis(row, hash) && !analysisInFlight.current.has(row.id) && !analysisAttempted.current.has(`${row.id}:${hash}`);
-    });
-    if (!candidate) return;
-    const input = requestAIInput(candidate, settings);
-    const inputHash = requestAIHash(input);
-    input.inputHash = inputHash;
-    analysisInFlight.current.add(candidate.id);
-    analysisAttempted.current.add(`${candidate.id}:${inputHash}`);
-    const run = async () => {
-      try {
-        await updateSubmission(candidate.id, { ai_review: { ...(candidate.ai_review || {}), schema_version: AI_REVIEW_VERSION, input_hash: inputHash, status: "processing", started_at: new Date().toISOString() } });
-        const result = await analyzeRequest(input);
-        if (result.inputHash !== inputHash) throw new Error("stale-analysis-response");
-        const preserveDraft = candidate.draft_source === "manual" || candidate.draft_status === "approved";
-        const changes = {
-          ai_review: { schema_version: result.schemaVersion || AI_REVIEW_VERSION, input_hash: inputHash, status: "ready", ...result.analysis, provider: result.meta?.provider || "cloudflare", model: result.meta?.model || "", prompt_version: result.meta?.promptVersion || "review-v3", generated_at: result.meta?.generatedAt || new Date().toISOString() },
-        };
-        if (!preserveDraft) Object.assign(changes, { draft_message: result.draft.text, draft_source: result.meta?.provider === "safe-template" ? "safe-template-fallback" : "glm-auto", draft_status: "generated", draft_input_hash: inputHash });
-        await updateSubmission(candidate.id, changes);
-        void recordAIUsageEvent({ provider: result.meta?.provider, model: result.meta?.model, feature: "request-analysis", request_id: candidate.id, status: "success" });
-      } catch (error) {
-        analysisCircuitOpen.current = true;
-        await updateSubmission(candidate.id, { ai_review: { ...(candidate.ai_review || {}), schema_version: AI_REVIEW_VERSION, input_hash: inputHash, status: "error", last_error_code: String(error?.message || "analysis-failed").slice(0, 120) } }).catch(() => {});
-        void recordAIUsageEvent({ provider: "cloudflare", model: "", feature: "request-analysis", request_id: candidate.id, status: "error" });
-      } finally {
-        analysisInFlight.current.delete(candidate.id);
-      }
-    };
-    void run();
-  }, [auth.user, rows, weeklySettings]);
   if (auth.loading) return <AdminLoading />;
   if (!auth.user)
     return (
@@ -909,7 +549,7 @@ function AdminApp() {
         </div>
       </section>
       {selected && (
-        <RequestDrawer key={selected.id} row={selected} weeklySettings={weeklySettings} onClose={() => setSelectedId(null)} />
+        <RequestDrawer key={selected.id} row={selected} onClose={() => setSelectedId(null)} />
       )}
     </main>
   );
@@ -1008,45 +648,48 @@ function AdminLogin({ onLogin, error }) {
     </main>
   );
 }
+const adminNavigation = [
+  ["/admin", "الطلبات", ListChecks],
+  ["/admin/analytics", "التحليلات", BarChart3],
+  ["/admin/ai-usage", "استخدام الذكاء", WandSparkles],
+  [CONTENT_STUDIO_PATH, "استوديو المحتوى", Sparkles],
+  ["/admin/live-reports", "تحليل البثوث", FileText],
+];
+
 function AdminHeader({ user }) {
+  const path = window.location.pathname.replace(/\/$/, "");
   return (
-    <header className="admin-header">
-      <div className="admin-brand">
-        <img src="/khaled-ai-workflow-logo-v1.png" alt="" />
-        <span>
-          <b>طلبات خالد</b>
-          <small>AI Workflow</small>
-        </span>
-      </div>
-      <nav className="admin-nav" aria-label="التنقل في لوحة الإدارة">
-        <a href="/admin" className={window.location.pathname === "/admin" || window.location.pathname === "/admin/" ? "active" : ""}><ListChecks size={16} /> الطلبات</a>
-        <a href="/admin/analytics" className={window.location.pathname.startsWith("/admin/analytics") ? "active" : ""}><BarChart3 size={16} /> التحليلات</a>
-        <a href="/admin/ai-usage" className={window.location.pathname.startsWith("/admin/ai-usage") ? "active" : ""}><BarChart3 size={16} /> استخدام الذكاء</a>
-        <a href={CONTENT_STUDIO_PATH} className={window.location.pathname.replace(/\/$/, "") === CONTENT_STUDIO_PATH ? "active" : ""} aria-current={window.location.pathname.replace(/\/$/, "") === CONTENT_STUDIO_PATH ? "page" : undefined}><Sparkles size={16} /> استوديو المحتوى</a>
-        <a href="/admin/live-reports" className={window.location.pathname.startsWith("/admin/live-reports") ? "active" : ""}><BarChart3 size={16} /> تحليل البثوث</a>
-      </nav>
-      <div className="admin-user">
-        <span>
-          <b>{user.displayName || "خالد"}</b>
-          <small>{user.email}</small>
-        </span>
-        {user.photoURL && <img src={user.photoURL} alt="" />}
-        <button onClick={signOutAdmin}>
-          <LogOut size={18} />
-        </button>
-      </div>
-    </header>
+    <>
+      <aside className="admin-rail">
+        <a className="admin-brand" href="/admin" aria-label="طلبات خالد — لوحة الإدارة">
+          <img src="/khaled-ai-workflow-logo-v1.png" alt="" />
+          <span><b>طلبات خالد</b><small>AI Workflow</small></span>
+        </a>
+        <nav aria-label="التنقل في لوحة الإدارة">
+          {adminNavigation.map(([href, label, Icon]) => {
+            const active = path === href || (href !== "/admin" && path.startsWith(href + "/"));
+            return (
+              <a key={href} href={href} aria-current={active ? "page" : undefined} aria-label={label} title={label}>
+                <Icon size={18} aria-hidden="true" />
+                <span>{label}</span>
+              </a>
+            );
+          })}
+        </nav>
+      </aside>
+      <header className="admin-header admin-account-bar">
+        <div className="admin-user">
+          <span><b>{user.displayName || "خالد"}</b><small>{user.email}</small></span>
+          {user.photoURL && <img src={user.photoURL} alt="" />}
+          <button type="button" onClick={signOutAdmin} aria-label="تسجيل الخروج" title="تسجيل الخروج">
+            <LogOut size={18} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+    </>
   );
 }
 
-const funnelStages = [
-  ["form_view", "مشاهدة النموذج"],
-  ["customer_type_selected", "اختيار نوع العميل"],
-  ["service_type_selected", "اختيار الخدمة"],
-  ["request_started", "بدء وصف الطلب"],
-  ["contact_step_reached", "الوصول للتواصل"],
-  ["generate_lead", "إرسال الطلب"],
-];
 const sourceLabels = { tiktok: "TikTok", linkedin: "LinkedIn", live: "Live", direct: "Direct", referral: "Referral", other: "Other" };
 const serviceLabels = { short_session: "استشارة قصيرة", deep_session: "استشارة معمقة", service: "خدمة" };
 const customerLabels = { individual: "فرد", organization_or_project_owner: "جهة / صاحب مشروع" };
@@ -1107,40 +750,54 @@ function formatEventTime(timestamp) {
 
 function AnalyticsDashboard({ user, events, error }) {
   const [range, setRange] = useState("30"), [source, setSource] = useState("all"), [customer, setCustomer] = useState("all"), [service, setService] = useState("all"), [showFullTimeline, setShowFullTimeline] = useState(false);
-  const cutoff = range === "all" ? 0 : Date.now() - Number(range) * 86400000;
-  const filtered = events.filter((event) => {
-    const time = event.created_at?.toMillis?.() || 0;
-    return (!cutoff || time >= cutoff) && (source === "all" || event.source === source) && (customer === "all" || event.customer_type === customer) && (service === "all" || event.service_type === service);
-  });
-  const count = (name) => filtered.filter((event) => event.event_name === name).length;
-  const views = count("form_view"), starts = count("request_started"), contact = count("contact_step_reached"), leads = count("generate_lead");
-  const sessions = new Set(filtered.map((event) => event.session_id)).size;
-  const conversion = views ? `${Math.round((leads / views) * 100)}%` : "N/A";
-  const byDay = aggregateByDay(filtered, range === "1" ? 1 : range === "7" ? 7 : 30);
+  const [currentSite, setCurrentSite] = useState(true);
+  const now = new Date();
+  const cutoff = range === "all" ? 0 : range === "1" ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() : Date.now() - Number(range) * 86400000;
+  const { rows: filtered, stages, views, sessions, contact, leads, browse, startedDescription, conversion } =
+    summarizeJourney(events, { cutoff, source, customer: currentSite ? "all" : customer, service, currentSite });
+  const byDay = aggregateByDay(currentSite ? filtered.map((event) => ({ ...event, event_name: ({ site_visit: "form_view", site_request_sent: "generate_lead" })[event.event_name] || event.event_name })) : filtered, range === "1" ? 1 : range === "7" ? 7 : 30);
   return <main className="admin-shell analytics-shell">
     <AdminHeader user={user} />
-    <section className="analytics-heading"><div><p className="admin-kicker">Analytics</p><h1>رحلة الزوار والطلبات</h1><p>بيانات تشغيلية مختصرة بدون معلومات شخصية.</p></div></section>
+    <section className="analytics-heading"><div><p className="admin-kicker">التحليلات</p><h1>رحلة العميل</h1><p>من دخول نموذج الطلب إلى تأكيد الإرسال، بدون بيانات شخصية.</p></div></section>
+    <div className="journey-modes" aria-label="مصدر الرحلة">
+      <button type="button" className="timeline-range-toggle" aria-pressed={currentSite} onClick={() => { setCurrentSite(true); setService("all"); }}>الموقع الحالي</button>
+      <button type="button" className="timeline-range-toggle" aria-pressed={!currentSite} onClick={() => { setCurrentSite(false); setService("all"); }}>النموذج السابق</button>
+    </div>
     <section className="analytics-filters" aria-label="فلاتر التحليلات">
       <select value={range} onChange={(e) => setRange(e.target.value)}><option value="1">اليوم</option><option value="7">7 أيام</option><option value="30">30 يومًا</option><option value="all">كل الوقت</option></select>
       <select value={source} onChange={(e) => setSource(e.target.value)}><option value="all">كل المصادر</option>{Object.entries(sourceLabels).map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select>
-      <select value={customer} onChange={(e) => setCustomer(e.target.value)}><option value="all">كل العملاء</option>{Object.entries(customerLabels).map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select>
-      <select value={service} onChange={(e) => setService(e.target.value)}><option value="all">كل الخدمات</option>{Object.entries(serviceLabels).map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select>
+      {!currentSite && <select value={customer} onChange={(e) => setCustomer(e.target.value)}><option value="all">كل العملاء</option>{Object.entries(customerLabels).map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select>}
+      <select value={service} onChange={(e) => setService(e.target.value)}><option value="all">كل الخدمات</option>{Object.entries(currentSite ? { short_session: "استشارة", service: "خدمة" } : serviceLabels).map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select>
     </section>
     {error && <div className="submit-error">تعذر تحميل التحليلات: {error}</div>}
     <section className="analytics-kpis">
-      <AnalyticsKpi label="الزوار / الجلسات" value={sessions} />
-      <AnalyticsKpi label="مشاهدات النموذج" value={views} />
-      <AnalyticsKpi label="بدأوا الوصف" value={starts} />
-      <AnalyticsKpi label="وصلوا للتواصل" value={contact} />
-      <AnalyticsKpi label="طلبات مكتملة" value={leads} />
-      <AnalyticsKpi label="نسبة التحويل" value={conversion} />
+      <AnalyticsKpi label="جلسات نشطة" value={sessions} />
+      <AnalyticsKpi label={currentSite ? "زيارات الموقع" : "جلسات دخلت النموذج"} value={views} />
+      <AnalyticsKpi label={currentSite ? "فتحوا صفحة الطلب" : "وصلوا للتواصل"} value={currentSite ? stages[0].value : contact} />
+      <AnalyticsKpi label="جلسات أرسلت طلبًا" value={leads} />
+      <AnalyticsKpi label="تحويل جلسات الدخول" value={conversion === null ? "—" : `${conversion}%`} />
     </section>
+    {currentSite && <article className="analytics-card journey-pages"><h2>صفحات الموقع والتفاعل</h2><div className="analytics-kpis">{browse.map(({name,label,value}) => <AnalyticsKpi key={name} label={label} value={value} />)}</div><p className="journey-note">العدّ مرة لكل جلسة. الصفحات مسارات مستقلة، وبعض الزوّار يبدأ طلبه من المكتبة مباشرة.</p></article>}
     {!filtered.length && !error ? <section className="analytics-empty"><BarChart3 /><h2>ما فيه بيانات ضمن الفلاتر الحالية</h2><p>تبدأ الأرقام بالظهور مع زيارات النموذج الجديدة.</p></section> : <>
       <section className="analytics-grid">
-        <article className="analytics-card funnel-card"><h2>مسار النموذج</h2><div className="funnel-list">{funnelStages.map(([name,label], index) => { const value = count(name), previous = index ? count(funnelStages[index - 1][0]) : value, rate = previous ? Math.round(value / previous * 100) : null, drop = previous ? Math.max(previous - value, 0) : 0; return <div key={name}><span><b>{label}</b><small>{index ? `${rate ?? "N/A"}% من المرحلة السابقة · فقد ${drop}` : "نقطة البداية"}</small></span><strong>{value}</strong><i style={{ width: `${views ? Math.min(value / views * 100, 100) : 0}%` }} /></div>; })}</div></article>
+        <article className="analytics-card funnel-card">
+          <h2>مراحل نموذج الطلب</h2>
+          <div className="funnel-list">{stages.map(({ name, label, value, rate }, index) => (
+            <div key={name}>
+              <span><b>{label}</b><small>{index === 0 ? "نقطة البداية" : rate === null ? "لا توجد بيانات كافية" : name === "contact_step_reached" ? `${rate}% ممن اختاروا الخدمة` : `${rate}% ممن سُجّلوا في المرحلة السابقة`}</small></span>
+              <strong>{value}</strong>
+              <i aria-hidden="true" style={{ width: `${views ? Math.min(value / views * 100, 100) : 0}%` }} />
+            </div>
+          ))}</div>
+          {!currentSite && <><div className="journey-optional">
+            <span><b>بدأوا كتابة وصف الطلب</b><small>الوصف اختياري، وتخطّيه ما يُحسب انسحابًا.</small></span>
+            <strong>{startedDescription}</strong>
+          </div>
+          <p className="journey-note">الأرقام للجلسات المسجّلة ضمن الفترة. السجلات الأقدم قد لا تتضمن خطوة اختيار طريقة رفع الطلب.</p></>}
+        </article>
         <TimelineChart days={showFullTimeline ? byDay : focusTimeline(byDay)} canExpand={focusTimeline(byDay).length < byDay.length} showFull={showFullTimeline} onToggleFull={() => setShowFullTimeline((value) => !value)} />
       </section>
-      <section className="analytics-grid three"><Breakdown title="مصادر الزيارة" rows={breakdown(filtered.filter(e => e.event_name === "form_view"), "source", sourceLabels)} /><Breakdown title="الطلب على الخدمات" rows={breakdown(filtered.filter(e => e.event_name === "service_type_selected"), "service_type", serviceLabels)} /><Breakdown title="نوع العميل" rows={breakdown(filtered.filter(e => e.event_name === "customer_type_selected"), "customer_type", customerLabels)} /></section>
+      <section className="analytics-grid three"><Breakdown title="مصادر الزيارة" rows={breakdown(filtered.filter(e => e.event_name === (currentSite ? "site_visit" : "form_view")), "source", sourceLabels)} /><Breakdown title="الطلب على الخدمات" rows={breakdown(filtered.filter(e => e.event_name === (currentSite ? "site_request_type" : "service_type_selected")), "service_type", serviceLabels)} />{!currentSite && <Breakdown title="نوع العميل" rows={breakdown(filtered.filter(e => e.event_name === "customer_type_selected"), "customer_type", customerLabels)} />}</section>
     </>}
   </main>;
 }
@@ -1157,7 +814,7 @@ function TimelineChart({ days, canExpand, showFull, onToggleFull }) {
   const yTicks = [1, .5, 0];
   const totalViews = days.reduce((sum, day) => sum + day.views, 0);
   const totalLeads = days.reduce((sum, day) => sum + day.leads, 0);
-  const rangeLabel = days.length ? `من ${days[0].label} إلى ${days[days.length - 1].label}` : "";
+  const rangeLabel = days.length === 1 ? days[0].label : days.length ? `من ${days[0].label} إلى ${days[days.length - 1].label}` : "";
   return <article className="analytics-card timeline-card">
     <header className="chart-heading">
       <div><h2>الزيارات والطلبات</h2><p>اتجاه النشاط · {rangeLabel}</p></div>
@@ -1440,7 +1097,7 @@ function RequestRow({ row, onOpen, onStatusChange }) {
       <td><span className={`priority-tag ${row.request_priority || "low"}`}>{requestPriorityLabel(row)}</span></td>
       <td onClick={(e) => e.stopPropagation()}>
         <div className="quick-contact">
-          {row.preferred_contact_method === "whatsapp" && row.phone && <a href={`https://wa.me/${whatsappNumber(row.phone)}`} target="_blank" rel="noreferrer" title="فتح واتساب"><MessageCircle size={17} /></a>}
+          {row.preferred_contact_method === "whatsapp" && row.phone && <a href={buildWhatsAppUrl(row, standardContactMessage(row))} target="_blank" rel="noreferrer" title="فتح واتساب"><MessageCircle size={17} /></a>}
           {row.preferred_contact_method === "email" && row.email && <a href={`mailto:${row.email}`} title="فتح البريد"><Mail size={17} /></a>}
           {row.preferred_contact_method === "call" && row.phone && <a href={`tel:${row.phone}`} dir="ltr" title="الاتصال"><Phone size={17} /></a>}
           <small>{contactOptions.find((x) => x.v === row.preferred_contact_method)?.l || "غير محدد"}</small>
@@ -1487,11 +1144,9 @@ function RequestMobileCard({ row, onOpen, onStatusChange }) {
     </button>
   );
 }
-function RequestDrawer({ row, weeklySettings, onClose }) {
+function RequestDrawer({ row, onClose }) {
   const suggestion = aiTypeSuggestion(row);
   const [notes, setNotes] = useState(row.khaled_notes || ""),
-    [draft, setDraft] = useState(row.draft_message || ""),
-    [draftSource, setDraftSource] = useState(row.draft_source || ""),
     [requestType, setRequestType] = useState(row.service_type || ""),
     [saving, setSaving] = useState(false),
     [savingType, setSavingType] = useState(false),
@@ -1499,26 +1154,15 @@ function RequestDrawer({ row, weeklySettings, onClose }) {
     [saved, setSaved] = useState(""),
     [deleting, setDeleting] = useState(false);
   useEffect(() => setRequestType(row.service_type || ""), [row.id, row.service_type]);
-  useEffect(() => {
-    if (!draft.trim() && row.draft_message) { setDraft(row.draft_message); setDraftSource(row.draft_source || "glm-auto"); }
-  }, [row.draft_message]);
-  const save = async (status) => {
+  const contactMessage = standardContactMessage(row);
+  const contactUrl = buildWhatsAppUrl(row, contactMessage);
+  const saveNotes = async () => {
     setSaving(true);
-    setSaved("");
     try {
-      await updateSubmission(row.id, {
-        khaled_notes: notes,
-        draft_message: draft,
-        draft_status: status,
-        draft_source: draftSource || "manual",
-        whatsapp_message: status === "approved" ? draft : row.whatsapp_message || "",
-        whatsapp_url: status === "approved" ? buildWhatsAppUrl(row, draft) : row.whatsapp_url || "",
-      });
-      setSaved(
-        status === "approved" ? "تم التأكيد وتحديث رابط واتساب — لم تُرسل الرسالة" : "تم الحفظ كمسودة",
-      );
-    } catch (e) {
-      setSaved("تعذر الحفظ");
+      await updateSubmission(row.id, { khaled_notes: notes });
+      setSaved("تم حفظ الملاحظات");
+    } catch {
+      setSaved("تعذر حفظ الملاحظات");
     } finally {
       setSaving(false);
     }
@@ -1562,12 +1206,11 @@ function RequestDrawer({ row, weeklySettings, onClose }) {
     setSaved("");
     try {
       if (!draftAIConfigured) throw new Error("draft-api-not-configured");
-      const input = requestAIInput({ ...row, service_type: requestType, service_type_source: "manual" }, { ...(weeklySettings || { free_mode: true, free_trial_ends_on: "" }), bookingUrl: BOOKING_URL });
+      const input = requestAIInput(row);
       input.inputHash = requestAIHash(input);
       const generated = await analyzeRequest(input);
-      setDraft(generated.draft.text);
-      setDraftSource(generated.meta?.provider === "safe-template" ? "safe-template-fallback" : "glm-auto");
-      await updateSubmission(row.id, { ai_review: { schema_version: generated.schemaVersion || AI_REVIEW_VERSION, input_hash: input.inputHash, status: "ready", ...generated.analysis, provider: generated.meta?.provider || "cloudflare", model: generated.meta?.model || "", prompt_version: generated.meta?.promptVersion || "review-v3", generated_at: generated.meta?.generatedAt || new Date().toISOString() }, draft_message: generated.draft.text, draft_source: generated.meta?.provider === "safe-template" ? "safe-template-fallback" : "glm-auto", draft_status: "generated", draft_input_hash: input.inputHash });
+      if (generated.inputHash !== input.inputHash) throw new Error("stale-analysis-response");
+      await updateSubmission(row.id, { ai_review: { schema_version: generated.schemaVersion || AI_REVIEW_VERSION, input_hash: input.inputHash, status: "ready", ...generated.analysis, provider: generated.meta?.provider || "", model: generated.meta?.model || "", prompt_version: generated.meta?.promptVersion || "review-v3", generated_at: generated.meta?.generatedAt || new Date().toISOString() } });
       void recordAIUsageEvent({
         provider: generated.meta?.provider,
         model: generated.meta?.model,
@@ -1575,9 +1218,9 @@ function RequestDrawer({ row, weeklySettings, onClose }) {
         request_id: row.id,
         status: "success",
       });
-      setSaved("مسودة ذكية جاهزة للمراجعة والتعديل");
+      setSaved("تم تحديث التحليل الداخلي. رسالة واتساب ما تغيّرت.");
     } catch (error) {
-      setSaved(error.message === "draft-api-not-configured" ? "خدمة GLM غير مربوطة" : "تعذر تحديث تحليل GLM — احتفظت بالمسودة الحالية");
+      setSaved(error.message === "draft-api-not-configured" ? "خدمة التحليل غير مربوطة" : "تعذر تحديث التحليل. رسالة واتساب ما تغيّرت.");
     } finally {
       setGenerating(false);
     }
@@ -1620,8 +1263,9 @@ function RequestDrawer({ row, weeklySettings, onClose }) {
             <StatusBadge row={row} />
             <span>{formatDate(row, true)}</span>
             <span>
-              {customerTypeLabel(row)} · {serviceRequestLabel(row)}
+              {serviceRequestLabel(row)}
             </span>
+            <span>الأولوية: {requestPriorityLabel(row)}</span>
             <span>{row.source || "direct"}</span>
           </div>
           <section className="request-type-editor" aria-labelledby="request-type-title">
@@ -1657,8 +1301,9 @@ function RequestDrawer({ row, weeklySettings, onClose }) {
             <section className="type-suggestion">
               <div>
                 <Lightbulb size={17} />
-                <span>قراءة GLM</span>
+                <span>تحليل داخلي{row.ai_review.provider === "codex-cli" ? " · Codex CLI" : ""}</span>
               </div>
+              {row.ai_review.need_summary && <p><b>الاحتياج:</b> {row.ai_review.need_summary}</p>}
               <p>
                 يرى أن الطلب أقرب إلى <b>{serviceTypeLabelValue(row.ai_review.suggested_type)}</b>. {row.ai_review.reason}
               </p>
@@ -1668,7 +1313,7 @@ function RequestDrawer({ row, weeklySettings, onClose }) {
             </section>
           )}
           <div className="drawer-contact">
-            {row.phone && <a href={buildWhatsAppUrl(row, standardContactMessage(row))} target="_blank" rel="noreferrer"><MessageCircle size={16} /> تواصل عبر WhatsApp</a>}
+            {row.phone && <a href={contactUrl} target="_blank" rel="noreferrer"><MessageCircle size={16} /> تواصل عبر WhatsApp</a>}
             <a href={`tel:${row.phone}`} dir="ltr">
               <Phone size={16} />
               {row.phone}
@@ -1696,31 +1341,17 @@ function RequestDrawer({ row, weeklySettings, onClose }) {
                 placeholder="وش فهمت من الطلب؟ وش النقاط الناقصة؟"
               />
             </label>
-            <button className="draft-button" onClick={generate} disabled={generating}>
-              <WandSparkles size={17} /> {generating ? "جاري تحليل الطلب…" : "إعادة تحليل وإنشاء النص"}
-            </button>
-            <label>
-              <span>المسودة — عدّلها قبل الاعتماد</span>
-              <textarea
-                rows="9"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder="أنشئ المسودة ثم عدلها هنا..."
-              />
-            </label>
             <div className="review-actions">
-              <button onClick={() => save("draft")} disabled={saving}>
-                <Save size={16} /> حفظ كمسودة
+              <button className="draft-button" onClick={generate} disabled={generating}>
+                <WandSparkles size={17} /> {generating ? "جاري تحليل الطلب…" : "تحليل الطلب داخليًا"}
               </button>
-              <button
-                className="approve"
-                onClick={() => save("approved")}
-                disabled={saving || !draft.trim()}
-              >
-                <Check size={16} /> تأكيد وتحديث رابط واتساب
-              </button>
+              <button onClick={saveNotes} disabled={saving}><Save size={16} /> حفظ الملاحظات</button>
             </div>
-            {saved && <small className="save-state">{saved}</small>}
+            <label>
+              <span>رسالة التواصل المعتمدة · لا يعدّلها التحليل</span>
+              <textarea rows="8" value={contactMessage} readOnly />
+            </label>
+            {saved && <small className="save-state" role="status">{saved}</small>}
           </section>
           <button
             className="delete-request"
