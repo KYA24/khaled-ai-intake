@@ -154,7 +154,7 @@ function Hero() {
       <Reveal className="latest-track" distance={24}>
         <div className="latest-card" data-glow>
           <a href={detailRoute} className="latest-link"><span className="skill-icon"><Layers3 size={19} /></span><span>دليل الأنظمة</span><ArrowLeft size={15} className="latest-arrow" /></a>
-          <a href={skillZip} download onClick={() => trackSite('skill_download')} className="latest-download" aria-label="تنزيل مهارة دليل الأنظمة"><Download size={16} /><span>تنزيل</span></a>
+          <a href={skillZip} download onClick={() => trackSite('site_skill_download')} className="latest-download" aria-label="تنزيل مهارة دليل الأنظمة"><Download size={16} /><span>تنزيل</span></a>
         </div>
       </Reveal>
       <a className="next-link" href="#visual-platform-guide" onClick={(event) => { event.preventDefault(); document.getElementById('visual-platform-guide')?.scrollIntoView({ behavior: 'smooth' }); }} aria-label="انزل إلى نبذة المهارة"><ArrowDown size={16} /></a>
@@ -193,6 +193,7 @@ function Request({ active, choose, scope, chooseScope, showBack = false }) {
   const panel = useRef(null);
   const service = services.find(({ id }) => id === active);
   const selectedScope = serviceScopes.find(({ id }) => id === scope);
+  useEffect(() => { if (active) trackSite('site_request_type', active); }, [active]);
   const descriptionPrompt = active === 'service' && selectedScope ? selectedScope.prompt : service?.prompt;
 
   useEffect(() => {
@@ -213,6 +214,7 @@ function Request({ active, choose, scope, chooseScope, showBack = false }) {
       setSubmission({ state: 'error', message: error.message });
       return;
     }
+    trackSite('site_request_attempt', active);
     const signature = JSON.stringify(payload);
     if (attempt.current?.signature !== signature) {
       attempt.current = { signature, id: crypto.randomUUID().replaceAll('-', '') };
@@ -221,7 +223,7 @@ function Request({ active, choose, scope, chooseScope, showBack = false }) {
     setSubmission({ state: 'sending' });
     try {
       await submitRequest(payload, attempt.current.id);
-      trackSite('request_sent');
+      trackSite('site_request_sent', active);
       form.reset();
       chooseScope('');
       setSubmission({ state: 'sent' });
@@ -252,7 +254,7 @@ function Request({ active, choose, scope, chooseScope, showBack = false }) {
         </fieldset></Reveal>
         <div className={`form-reveal${service ? ' is-open' : ''}`} inert={!service}>
           <div className="form-clip">
-            <Box ref={panel} className="request-panel" as="form" onSubmit={send} onChange={() => { if (submission.state === 'error') setSubmission({ state: 'idle' }); }} aria-busy={sending}>
+            <Box ref={panel} className="request-panel" as="form" onSubmit={send} onChange={(event) => { if (submission.state === 'error') setSubmission({ state: 'idle' }); const { name, value } = event.target; if (value && ['serviceScope','area'].includes(name)) trackSite('site_request_scope', active); if (value && ['name','phone','description'].includes(name)) trackSite('site_request_details', active); }} aria-busy={sending}>
               <Heading as="h3" className="marker">تفاصيل طلبك</Heading>
               {service && <Text className="choice-hint">{service.hint}</Text>}
               <fieldset className="form-fields" disabled={sending || sent} inert={sent}>
@@ -309,7 +311,7 @@ function SkillDetail({ requestGuide }) {
     <div className="detail-title">
       <div><Text className="marker eyebrow">محتوى المهارة</Text><Heading as="h1">دليل <em>الأنظمة</em></Heading></div>
       <Flex className="actions" gap="3" wrap="wrap">
-        <Action asChild variant="solid"><a href={skillZip} download onClick={() => trackSite('skill_download')}><Download size={17} /> تنزيل المهارة</a></Action>
+        <Action asChild variant="solid"><a href={skillZip} download onClick={() => trackSite('site_skill_download')}><Download size={17} /> تنزيل المهارة</a></Action>
         <Action onClick={requestGuide}><Layers3 size={17} /> طلب تنفيذ</Action>
       </Flex>
     </div>
@@ -341,8 +343,10 @@ export default function App() {
   const detail = hash === detailRoute || hash.startsWith(`${detailRoute}/`);
   const libraryPage = hash === libraryRoute;
   const requestPage = hash === '#request';
-  useEffect(() => { trackSite('site_visit'); }, []);
-  useEffect(() => { if (detail) trackSite('skill_open'); }, [detail]);
+  useEffect(() => {
+    trackSite('site_visit');
+    trackSite(detail ? 'site_skill_detail' : libraryPage ? 'site_library' : requestPage ? 'site_request_open' : 'site_home');
+  }, [detail, libraryPage, requestPage]);
 
   useEffect(() => {
     const change = () => setHash(window.location.hash);
@@ -386,6 +390,7 @@ export default function App() {
     const target = document.getElementById('testimonials');
     if (target) {
       event.preventDefault();
+      trackSite('site_testimonials');
       target.scrollIntoView({ behavior: 'smooth' });
     }
   }

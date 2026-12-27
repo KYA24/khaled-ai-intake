@@ -82,10 +82,10 @@ function FeedbackRow({ messages, reverse, running, reduced, rowRef, onShow }) {
   return <div ref={rowRef} dir="ltr" className={`feedback-row${dragging ? ' is-dragging' : ''}`}
     aria-label={reverse ? 'الصف الثاني' : 'الصف الأول'} tabIndex={0}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}>
-    {[false, ...(!reduced ? [true] : [])].map((duplicate) => <div key={String(duplicate)}
-      ref={duplicate ? copies : undefined} className="feedback-group" aria-hidden={duplicate || undefined}>
+    {(reduced ? [0] : [0, 1, 2]).map((copy) => <div key={copy}
+      ref={copy === 1 ? copies : undefined} className="feedback-group" aria-hidden={copy > 0 || undefined}>
       {messages.map((message) => <button key={message.src} className="feedback-card" type="button"
-        tabIndex={duplicate ? -1 : undefined}
+        tabIndex={copy > 0 ? -1 : undefined}
         onClick={(event) => { if (drag.current.moved) { event.preventDefault(); return; } onShow(message); }}
         aria-label={`${message.alt} افتح الرسالة كاملة`}>
         <Magnetic strength={5} className="feedback-photo">
