@@ -1,1 +1,5 @@
-{"name":"ai-intake-form","private":true,"version":"1.1.0","type":"module","scripts":{"dev":"vite --host 0.0.0.0","build":"vite build","preview":"vite preview --host 0.0.0.0","test":"vitest run"},"dependencies":{"@chakra-ui/react":"^3.38.0","@emotion/react":"^11.14.0","@vitejs/plugin-react":"latest","firebase":"latest","lucide-react":"latest","react":"latest","react-dom":"latest","vite":"latest"},"devDependencies":{"jsdom":"latest","vitest":"latest"}}
+{
+  "name": "khaled-ai-intake-unified",
+  "private": true,
+  "scripts": {"test":"npm --prefix admin test","build":"node scripts/build-hosting.mjs"}
+}

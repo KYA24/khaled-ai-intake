@@ -1,49 +1,11 @@
-# Khaled AI Intake
+# Khaled AI Intake — unified workspace
 
-تجربة عربية RTL متعددة الخطوات لاستقبال طلبات الاستشارات والخدمات التقنية، مع لوحة إدارة خاصة ومحمية.
+- `customer/`: landing page, skills library, and customer request form.
+- `admin/`: admin, analytics, Content Studio, Firestore source, and standalone Luna bridge in `worker/codex/`.
+- Root `firebase.json`: the only Hosting config for the unified release. It keeps / (customer) and /admin (admin) on separate entry pages; it does not publish Firestore rules.
 
-## المزايا
+Run `npm ci --prefix customer` and `npm ci --prefix admin`. Configure each app from its own `.env.example` with approved values stored locally. Then run `npm test` and `npm run build` in the root. The output is `dist-hosting/`, with both entry pages. A collision between different assets fails the build; the previous output is not replaced until the new build is ready.
 
-- تدفق Mobile-first من أربع خطوات.
-- استشارة قصيرة أو معمقة، أو طلب خدمة تنفيذية.
-- حقول تواصل ديناميكية حسب الطريقة المختارة.
-- حفظ الطلبات في Firebase Firestore بعد تأكيد الخادم.
-- لوحة إدارة محمية بتسجيل Google وقواعد Firestore.
-- توافق مع الطلبات المسجلة بالصيغة السابقة.
+Preview using the Firebase Hosting emulator from the root. Before switching production, disable the old automatic Hosting deployment in the customer repository, preserve the current release for rollback, and validate real customer submission, tracking, and Studio. Do not deploy the nested apps individually. Use the live Firestore rules as the baseline for intentional, separate rules changes. `admin/DEPLOYMENT.md` documents the prior admin-only release process.
 
-## التشغيل محليًا
-
-```bash
-npm install
-cp .env.example .env.local
-npm run dev
-```
-
-املأ متغيرات Firebase العامة في `.env.local`. هذا الملف مستثنى من Git ولا يجب رفعه.
-
-## البناء
-
-```bash
-npm run build
-```
-
-## Firebase
-
-- مجموعة الطلبات: `intake_submissions`
-- مجموعة أحداث التحليلات: `analytics_events`
-- مسار لوحة الإدارة: `/admin`
-- مسار التحليلات: `/admin/analytics`
-- قواعد الوصول: `firestore.rules`
-- إعدادات النشر: `firebase.json`
-
-## Google Analytics 4
-
-لوحة الـFunnel الداخلية تعمل مباشرة عبر Firestore. لتفعيل GA4، اربط مشروع Firebase الحالي بـGoogle Analytics ثم أضف `VITE_FIREBASE_MEASUREMENT_ID` إلى بيئة النشر وأعد البناء.
-
-لا تُرسل الأسماء أو بيانات التواصل أو اسم الجهة أو نص الطلب إلى Analytics.
-
-## الأمان
-
-- لا يحتوي المستودع على مفاتيح خاصة أو بيانات اعتماد.
-- إعدادات البيئة المحلية وملفات البناء وبيانات Firebase المحلية مستثناة عبر `.gitignore`.
-- مفاتيح Firebase العامة لتطبيقات الويب ليست بديلًا عن قواعد Firestore؛ التحكم الفعلي بالوصول موجود في `firestore.rules`.
+The Studio generator stays off. Approved ideas are added in the UI. Request analysis uses the independent Luna High bridge.

@@ -1,0 +1,15 @@
+# Local-only Firebase and runtime configuration
+.env
+.env.*
+!.env.example
+
+# Build and installed dependencies
+dist/
+node_modules/
+coverage/
+
+# Local editor and OS files
+.DS_Store
+*.log
+.vscode/
+.idea/
