@@ -1,0 +1,11 @@
+{
+  "current_status": null,
+  "target_roles": [],
+  "audience": null,
+  "output_language": "match-user",
+  "tone": "plain and specific",
+  "sections_to_prioritize": ["Headline", "About"],
+  "sections_to_omit": [],
+  "reference_profiles": [],
+  "mode": "draft"
+}

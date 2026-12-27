@@ -12,6 +12,7 @@ import { Testimonials } from './Testimonials.jsx';
 import { buildRequest, consultationAreas, serviceScopes, services, submitRequest } from './intake.js';
 import { trackSite } from './siteAnalytics.js';
 import skillMarkdown from './SKILL.md?raw';
+import { LinkedInDetail, linkedinRoute, linkedinTitle, linkedinZip } from './LinkedInDetail.jsx';
 
 const asset = (name) => `${import.meta.env.BASE_URL}assets/${name}`;
 const skillSource = 'https://github.com/KYA24/visual-platform-guide';
@@ -29,6 +30,12 @@ const stars = Array.from({ length: 50 }, (_, index) => ({
 const normalize = (input) => input.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670]/g, '')
   .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/[\s_–—-]+/g, ' ').trim();
 const library = [{
+  id: 'linkedin-profile-builder',
+  title: linkedinTitle,
+  description: 'رتّب خبراتك واكتب بروفايلك بالعربي أو الإنجليزي.',
+  href: linkedinRoute,
+  keywords: normalize('لينكد إن لينكدإن لنكد ان لنكدن linkedin linkedin profile builder بروفايل خبرات نبذة عنوان'),
+}, {
   id: 'visual-platform-guide',
   title: 'دليل الأنظمة',
   description: 'توثيق الواجهات بخطوات مصوّرة.',
@@ -136,12 +143,12 @@ function Hero() {
                     <Heading as="h2">{terms ? 'نتائج البحث' : 'مكتبة المهارات'}</Heading>
                     <button className="icon-button" type="button" aria-label="إغلاق المكتبة" onClick={closeLibrary}><X size={17} /></button>
                   </div>
-                  <div aria-live="polite" aria-atomic="true" className="sr-only">{results.length ? 'مهارة واحدة متاحة' : 'ما لقينا مهارات مطابقة'}</div>
+                  <div aria-live="polite" aria-atomic="true" className="sr-only">{results.length ? `عدد المهارات المطابقة: ${results.length}` : 'ما لقينا مهارات مطابقة'}</div>
                   {results.length ? <ul>{results.map((skill) => <li key={skill.id}>
                     <a className="library-option" href={skill.href}><Layers3 size={19} />
                       <span><strong>{skill.title}</strong><small>{skill.description}</small></span><ArrowLeft size={16} />
                     </a>
-                  </li>)}</ul> : <Text className="library-empty">ما لقينا مهارة بهذا الاسم. جرّب «دليل الأنظمة».</Text>}
+                  </li>)}</ul> : <Text className="library-empty">ما لقينا مهارة بهذا الاسم. جرّب «لينكدإن» أو «دليل الأنظمة».</Text>}
                 </div>
               </motion.div>}
             </AnimatePresence>
@@ -153,11 +160,11 @@ function Hero() {
       <Reveal><Heading as="h2" id="latest-title" className="marker">آخر المهارات المنشورة</Heading></Reveal>
       <Reveal className="latest-track" distance={24}>
         <div className="latest-card" data-glow>
-          <a href={detailRoute} className="latest-link"><span className="skill-icon"><Layers3 size={19} /></span><span>دليل الأنظمة</span><ArrowLeft size={15} className="latest-arrow" /></a>
-          <a href={skillZip} download onClick={() => trackSite('site_skill_download')} className="latest-download" aria-label="تنزيل مهارة دليل الأنظمة"><Download size={16} /><span>تنزيل</span></a>
+          <a href={linkedinRoute} className="latest-link"><span className="skill-icon"><Layers3 size={19} /></span><span>{linkedinTitle}</span><ArrowLeft size={15} className="latest-arrow" /></a>
+          <a href={linkedinZip} download onClick={() => trackSite('site_skill_download')} className="latest-download" aria-label="تنزيل مهارة بناء بروفايل لينكدإن"><Download size={16} /><span>تنزيل</span></a>
         </div>
       </Reveal>
-      <a className="next-link" href="#visual-platform-guide" onClick={(event) => { event.preventDefault(); document.getElementById('visual-platform-guide')?.scrollIntoView({ behavior: 'smooth' }); }} aria-label="انزل إلى نبذة المهارة"><ArrowDown size={16} /></a>
+      <a className="next-link" href={linkedinRoute} aria-label="عرض تفاصيل أحدث مهارة"><ArrowDown size={16} /></a>
     </section>
   </>;
 }
@@ -166,7 +173,7 @@ function Featured({ requestGuide }) {
   return <section className="featured wrap section-space" id="visual-platform-guide" aria-labelledby="skill-title">
     <div className="feature-content">
       <Reveal>
-        <Text className="marker eyebrow">أحدث مهارة</Text>
+        <Text className="marker eyebrow">من المكتبة</Text>
         <Heading as="h2" id="skill-title">دليل <em>الأنظمة</em></Heading>
       </Reveal>
       <Reveal delay={0.06}>
@@ -340,7 +347,9 @@ export default function App() {
   const [hash, setHash] = useState(window.location.hash);
   const [active, setActive] = useState('');
   const [scope, setScope] = useState('');
-  const detail = hash === detailRoute || hash.startsWith(`${detailRoute}/`);
+  const activeDetail = [detailRoute, linkedinRoute].find(route => hash === route || hash.startsWith(`${route}/`));
+  const detail = Boolean(activeDetail);
+  const linkedinDetail = activeDetail === linkedinRoute;
   const libraryPage = hash === libraryRoute;
   const requestPage = hash === '#request';
   useEffect(() => {
@@ -355,13 +364,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = detail ? 'دليل الأنظمة | خالد العتيق' : libraryPage ? 'مكتبة المهارات | خالد العتيق' : requestPage ? 'طلب خدمة | خالد العتيق' : 'خالد العتيق | مهارات وخدمات';
-    const id = detail ? hash.slice(detailRoute.length + 1) : hash.slice(1);
+    document.title = detail ? `${linkedinDetail ? linkedinTitle : 'دليل الأنظمة'} | خالد العتيق` : libraryPage ? 'مكتبة المهارات | خالد العتيق' : requestPage ? 'طلب خدمة | خالد العتيق' : 'خالد العتيق | مهارات وخدمات';
+    const id = detail ? hash.slice(activeDetail.length + 1) : hash.slice(1);
     const target = id ? document.getElementById(id) : null;
     if (detail && target) target.scrollIntoView();
     else if (detail || libraryPage || requestPage) window.scrollTo({ top: 0, behavior: 'instant' });
     else if (target) target.scrollIntoView();
-  }, [detail, hash, libraryPage, requestPage]);
+  }, [activeDetail, detail, hash, libraryPage, linkedinDetail, requestPage]);
 
   function navigate(nextHash) {
     const normalized = nextHash.startsWith('#') ? nextHash : `#${nextHash}`;
@@ -421,9 +430,9 @@ export default function App() {
 
   return <MotionConfig reducedMotion="user"><Box className="site" id="top" onPointerMove={glow} onClick={handleInternalLink}>
     <div className="starlight" aria-hidden="true">{stars.map((style, i) => <i key={i} style={style} />)}</div>
-    <a className="skip" href={detail ? `${detailRoute}/markdown` : '#main'}>تخطّ إلى المحتوى</a>
+    <a className="skip" href={detail ? `${activeDetail}/markdown` : '#main'}>تخطّ إلى المحتوى</a>
     {(detail || libraryPage || requestPage) && <Header detail={detail} libraryPage={libraryPage} onRequest={requestService} onTestimonials={scrollToTestimonials} />}
-    {detail ? <SkillDetail requestGuide={requestGuide} /> : requestPage ? <main id="main">
+    {detail ? (linkedinDetail ? <LinkedInDetail /> : <SkillDetail requestGuide={requestGuide} />) : requestPage ? <main id="main">
       <Request active={active} choose={setActive} scope={scope} chooseScope={setScope} showBack />
       <Testimonials compact />
     </main> : libraryPage ? <main id="main">
